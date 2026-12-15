@@ -6,3 +6,22 @@
 button.agenda-row { width: 100%; text-align: left; background: transparent; color: inherit; cursor: pointer; }
 .agenda-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
 
+
+.prospect-form { margin-bottom: 1.2rem; }
+.prospect-box, .prospect-form-actions { grid-column: 1 / -1; }
+.prospect-box {
+  min-width: 0;
+  border: 1px solid currentColor;
+  border-color: color-mix(in srgb, currentColor 20%, transparent);
+  border-radius: 12px;
+  padding: .85rem;
+  display: grid;
+  gap: .65rem;
+}
+.prospect-box legend { font-weight: 650; padding-inline: .45rem; }
+.prospect-box > button { justify-self: start; }
+.prospect-filters { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem; margin-bottom: 1.15rem; }
+.prospect-filters .field { flex: 1 1 15rem; }
+.prospect-filters button[aria-pressed="true"] { outline: 2px solid currentColor; outline-offset: 2px; }
+.prospect-panel .task-row { text-align: left; width: 100%; overflow-wrap: anywhere; }
+.prospect-panel .prospect-due { font-weight: 700; text-decoration: underline; text-underline-offset: .16em; }

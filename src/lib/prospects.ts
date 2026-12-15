@@ -45,12 +45,43 @@ export function normalizeLinkedIn(value: string): string | null {
   return "https://www.linkedin.com/" + match[1].toLowerCase() + "/" + encodeURIComponent(slug);
 }
 
-export function draftTemplate(kind: "intro" | "follow", agency: boolean) {
+export function draftTemplate(
+  kind: "intro" | "follow",
+  prospect: Pick<Partial<Prospect>, "company" | "service" | "segment">,
+  publicContext = "",
+) {
+  const company = prospect.company?.trim();
+  const reference = publicContext.trim().replace(/\s+/g, " ").replace(/[.!?]+$/, "");
+  const context = reference ? " Quería conversar contigo sobre esto: " + reference + "." : "";
   if (kind === "follow") {
-    return "Hola. Retomo mi mensaje anterior. Si te interesa explorar esta idea, puedo compartirte un caso parecido o revisar contigo el proceso en una llamada breve. ¿Qué te resultaría más útil?";
+    return "Hola. Retomo mi mensaje anterior." + context +
+      " Si te interesa explorar la idea, ¿te vendría bien una llamada breve para revisar por dónde empezar?";
   }
-  if (agency) {
-    return "Hola. Soy Datnya, desarrolladora independiente. Colaboro con agencias que necesitan apoyo externo en desarrollo web, software a medida o integraciones. ¿Suelen trabajar con alguien externo cuando tienen proyectos de ese tipo?";
+
+  const introduction = "Hola, soy Datnya, desarrolladora independiente." +
+    (company ? " Te escribo por el trabajo de " + company + "." : "") + context;
+  if (prospect.segment === "Agencia") {
+    return introduction + " Colaboro con agencias en desarrollo web, software e integraciones." +
+      " ¿Suelen pedir apoyo externo cuando tienen varios proyectos a la vez?";
   }
-  return "Hola. Soy Datnya, desarrolladora independiente. Ayudo a empresas a digitalizar procesos y centralizar la información con software a medida. ¿Hay algún proceso entre áreas que hoy les tome más tiempo del que debería?";
+
+  const service = prospect.service?.toLocaleLowerCase("es") ?? "";
+  if (/software|sistema|plataforma|gestión|crm/.test(service)) {
+    return introduction + " Desarrollo software a medida para gestionar información y tareas entre áreas." +
+      " ¿Qué proceso les cuesta más coordinar hoy?";
+  }
+  if (/automatiz|integraci/.test(service)) {
+    return introduction + " Ayudo a equipos a automatizar tareas repetitivas." +
+      " ¿Qué tarea manual les quita más tiempo cada semana?";
+  }
+  if (/web|landing|catálogo|tienda/.test(service)) {
+    return introduction + " Desarrollo páginas web para presentar servicios y facilitar el contacto comercial." +
+      " ¿Hay algún cambio que les gustaría hacer en su web?";
+  }
+  if (/soporte|mantenimiento/.test(service)) {
+    return introduction + " Doy soporte y mantenimiento a sistemas y sitios web." +
+      " ¿Qué necesitan resolver con más frecuencia después de una actualización?";
+  }
+  return introduction + " Ayudo a empresas a digitalizar procesos con software a medida." +
+    " ¿Qué tarea les gustaría simplificar primero?";
 }

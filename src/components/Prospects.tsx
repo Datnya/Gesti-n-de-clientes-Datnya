@@ -1,5 +1,4 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { FunctionsHttpError } from "@supabase/supabase-js";
 import { supabase } from "../lib/supabase";
 import { prettyDate, today } from "../lib/dates";
 import {
@@ -23,7 +22,6 @@ export function Prospects({ owner }: { owner?: string }) {
   const [error, setError] = useState("");
   const [messageStatus, setMessageStatus] = useState("");
   const [busy, setBusy] = useState(false);
-  const [generating, setGenerating] = useState(false);
   const [loading, setLoading] = useState(Boolean(owner));
   const [loadFailed, setLoadFailed] = useState(false);
   const [search, setSearch] = useState("");
@@ -58,7 +56,7 @@ export function Prospects({ owner }: { owner?: string }) {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!draft || !owner || !supabase || busy || generating) return;
+    if (!draft || !owner || !supabase || busy) return;
     const values = Object.fromEntries(prospectFields.map(key => [key, draft[key]?.trim() || null]));
     if (!values.name || !values.service) {
       setError("Ingresa el nombre y el servicio de interés.");
@@ -90,35 +88,6 @@ export function Prospects({ owner }: { owner?: string }) {
       setError("No se pudo guardar el prospecto. Vuelve a intentarlo.");
     } finally {
       setBusy(false);
-    }
-  }
-
-  async function generateMessage() {
-    if (!draft || !supabase || !owner || generating || busy) return;
-    if (!messageContext.trim()) {
-      setMessageStatus("Escribe un contexto breve para personalizar el mensaje.");
-      return;
-    }
-    setGenerating(true);
-    setMessageStatus("Preparando borrador…");
-    try {
-      const { data, error } = await supabase.functions.invoke<{ draft: string }>("prospect-draft", {
-        body: { kind: messageKind, agency: draft.segment === "Agencia", context: messageContext.trim() },
-      });
-      if (error instanceof FunctionsHttpError) {
-        const details = await error.context.json().catch(() => null);
-        setMessageStatus(details?.error ?? "La IA no está disponible. Puedes usar la plantilla.");
-      } else if (error || !data?.draft) {
-        setMessageStatus("La IA no está disponible. Puedes usar la plantilla.");
-      } else {
-        const message = data.draft;
-        setDraft(current => current && { ...current, message_draft: message });
-        setMessageStatus("Borrador listo para revisar y guardar.");
-      }
-    } catch {
-      setMessageStatus("La IA no está disponible. Puedes usar la plantilla.");
-    } finally {
-      setGenerating(false);
     }
   }
 
@@ -175,24 +144,22 @@ export function Prospects({ owner }: { owner?: string }) {
             <option value="intro">Primer contacto</option><option value="follow">Seguimiento</option>
           </select>
         </label>
-        <label className="field"><span>Contexto para OpenAI</span>
-          <textarea maxLength={700} value={messageContext} placeholder="Ej. Consultora en expansión que publicó sobre la coordinación entre ventas y operaciones."
+        <label className="field"><span>Detalle público para mencionar (opcional)</span>
+          <textarea maxLength={150} value={messageContext} placeholder="Ej. Su reciente publicación sobre la coordinación entre ventas y operaciones"
             onChange={event => setMessageContext(event.currentTarget.value)} />
         </label>
-        <small>Incluye datos generales de la empresa. El botón de IA comparte este contexto y el tipo de mensaje con OpenAI.</small>
         <div className="agenda-actions">
-          <button type="button" className="button" disabled={generating || busy} onClick={generateMessage}>Redactar con IA</button>
-          <button type="button" className="button" disabled={generating || busy} onClick={() => {
-            setDraft({ ...draft, message_draft: draftTemplate(messageKind, draft.segment === "Agencia") });
-            setMessageStatus("Plantilla lista para personalizar.");
-          }}>Usar plantilla</button>
+          <button type="button" className="button" disabled={busy} onClick={() => {
+            setDraft({ ...draft, message_draft: draftTemplate(messageKind, draft, messageContext) });
+            setMessageStatus("Borrador listo para revisar y editar.");
+          }}>Generar borrador</button>
         </div>
         {messageStatus && <small role="status">{messageStatus}</small>}
         <label className="field"><span>Borrador editable</span>
-          <textarea rows={5} value={draft.message_draft ?? ""} disabled={generating}
+          <textarea rows={5} value={draft.message_draft ?? ""}
             onChange={event => setDraft({ ...draft, message_draft: event.currentTarget.value })} />
         </label>
-        <button type="button" className="button" disabled={generating || !draft.message_draft?.trim()} onClick={async () => {
+        <button type="button" className="button" disabled={!draft.message_draft?.trim()} onClick={async () => {
           try {
             await navigator.clipboard.writeText(draft.message_draft ?? "");
             setMessageStatus("Borrador copiado.");
@@ -202,8 +169,8 @@ export function Prospects({ owner }: { owner?: string }) {
         }}>Copiar borrador</button>
       </fieldset>
       <div className="agenda-actions prospect-form-actions">
-        <button className="button primary" disabled={busy || generating}>Guardar prospecto</button>
-        <button type="button" className="button" disabled={busy || generating}
+        <button className="button primary" disabled={busy}>Guardar prospecto</button>
+        <button type="button" className="button" disabled={busy}
           onClick={() => { setDraft(null); setError(""); }}>Cancelar</button>
       </div>
     </form>}

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { normalizeLinkedIn, isFollowUpDue, qualificationScore } from "../src/lib/prospects.ts";
+import { draftTemplate, normalizeLinkedIn, isFollowUpDue, qualificationScore } from "../src/lib/prospects.ts";
 
 test("un mismo perfil tiene la misma URL aunque cambie el dominio regional o el seguimiento", () => {
   const expected = "https://www.linkedin.com/in/datnya-monz%C3%B3n";
@@ -28,4 +28,17 @@ test("los registros anteriores arrancan sin calificación y cada criterio agrega
   assert.equal(qualificationScore({
     target_fit: true, need_confirmed: true, decision_access: true, recurring_potential: true,
   }), 4);
+});
+
+
+test("genera borradores locales según el servicio y el detalle escrito", () => {
+  const text = draftTemplate("intro", {
+    company: "Consultora Ejemplo", service: "Automatización de procesos", signal: "Nota interna",
+  }, "su publicación sobre mejoras operativas.");
+  assert.match(text, /Consultora Ejemplo/);
+  assert.match(text, /automatizar tareas repetitivas/);
+  assert.match(text, /su publicación sobre mejoras operativas\./);
+  assert.doesNotMatch(text, /Nota interna|\.\./);
+  assert.match(draftTemplate("intro", { segment: "Agencia" }), /Colaboro con agencias/);
+  assert.match(draftTemplate("follow", {}), /Retomo mi mensaje anterior/);
 });

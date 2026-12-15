@@ -2292,6 +2292,7 @@ export default function App() {
                   <Plus size={17} /> Nuevo evento
                 </button>
               </div>
+              <Prospects key={session?.user.id ?? "preview"} owner={session?.user.id} />
               <div className="calendar-layout">
                 <section className="panel calendar-panel">
                   <div className="calendar-toolbar">

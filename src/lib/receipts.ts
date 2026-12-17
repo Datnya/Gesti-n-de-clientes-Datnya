@@ -1,4 +1,4 @@
-import type { Currency, Transaction } from "./types";
+import type { Transaction } from "./types";
 
 export type ReceiptDetails = {
   title: string;
@@ -6,6 +6,7 @@ export type ReceiptDetails = {
   packagePrice: number;
   hosting: number | null;
   domain: number | null;
+  billed?: { hosting: number; domain: number };
 };
 
 const prefix = "DM:receipt:1:";
@@ -52,16 +53,35 @@ export function netReceipt(receipt: ReceiptDetails) {
   };
 }
 
-export function groupedAmounts(
-  transactions: { currency: Currency; amount: number }[],
-) {
-  const sums = new Map<Currency, number>();
-  for (const { currency, amount } of transactions)
-    sums.set(currency, (sums.get(currency) ?? 0) + Math.round(amount * 100));
-  return [...sums].map(([currency, cents]) => ({
-    currency,
-    amount: cents / 100,
-  }));
+export type ChargeLine = {
+  label: string;
+  amount: number | null;
+  derived?: boolean;
+  grouped?: boolean;
+};
+
+export function packageLines(
+  total: number,
+  hosting: number | null,
+  domain: number | null,
+  derived: boolean,
+): ChargeLine[] {
+  const cents = (amount: number) => Math.round(amount * 100);
+  if (total <= 0) return [];
+  if (
+    hosting == null ||
+    domain == null ||
+    cents(hosting) + cents(domain) > cents(total)
+  )
+    return [
+      { label: "Soporte, hosting y dominio", amount: total, grouped: true },
+    ];
+  const support = (cents(total) - cents(hosting) - cents(domain)) / 100;
+  return [
+    { label: "Hosting", amount: hosting, derived },
+    { label: "Dominio", amount: domain, derived },
+    { label: "Soporte técnico", amount: support, derived },
+  ].filter((line) => line.amount > 0);
 }
 
 export function clientReceipts(transactions: Transaction[], clientId: string) {

@@ -1,11 +1,70 @@
 import { Pencil, Plus, Trash2 } from "lucide-react";
-import { calculateSupport, chargeTotal } from "../lib/annual";
+import { chargeTotal, itemizedCharge } from "../lib/annual";
 import { money, prettyDate } from "../lib/dates";
-import { groupedAmounts, movementTitle, receiptDetails } from "../lib/receipts";
+import {
+  movementTitle,
+  packageLines,
+  receiptDetails,
+  type ChargeLine,
+} from "../lib/receipts";
 import { readService } from "../lib/services";
-import type { AnnualBilling, Renewal, Transaction } from "../lib/types";
+import type {
+  AnnualBilling,
+  Currency,
+  Renewal,
+  Transaction,
+} from "../lib/types";
 
-export function AnnualLedger({
+type Entry = {
+  id: string;
+  date: string | null;
+  year: number;
+  currency: Currency;
+  lines: ChargeLine[];
+  edit: () => void;
+  label: string;
+  serviceOnly?: boolean;
+  empty?: boolean;
+};
+
+function legacyLines(item: AnnualBilling): ChargeLine[] {
+  if (itemizedCharge(item) && !item.cost_breakdown) {
+    return [
+      { label: "Hosting", amount: item.charged_hosting },
+      { label: "Dominio", amount: item.charged_domain },
+      { label: "Soporte técnico", amount: item.charged_support },
+    ].filter((line) => line.amount != null);
+  }
+  const total = chargeTotal(item, "charged");
+  const breakdown = item.cost_breakdown;
+  if (total == null || !breakdown)
+    return [{ label: "Cobro de servicio", amount: total }];
+  const paid = (kind: "hosting" | "domain") => {
+    const cost = breakdown[kind];
+    return !cost
+      ? 0
+      : cost.currency === item.currency
+        ? cost.paid
+        : cost.paid_client_currency;
+  };
+  if (breakdown.support)
+    return packageLines(total, paid("hosting"), paid("domain"), true);
+  return [
+    {
+      label:
+        breakdown.hosting && breakdown.domain
+          ? "Hosting y dominio"
+          : breakdown.domain
+            ? "Dominio"
+            : breakdown.hosting
+              ? "Hosting"
+              : "Cobro de servicio",
+      amount: total,
+    },
+  ];
+}
+
+export function ReceiptHistory({
   renewals,
   billing,
   receipts,
@@ -18,7 +77,7 @@ export function AnnualLedger({
   renewals: Renewal[];
   billing: AnnualBilling[];
   receipts: Transaction[];
-  onAdd: (year?: number) => void;
+  onAdd: () => void;
   onEdit: (item: Transaction) => void;
   onLegacy: (item: AnnualBilling) => void;
   onService: (service: Renewal) => void;
@@ -28,217 +87,152 @@ export function AnnualLedger({
     legacy: AnnualBilling[],
   ) => void;
 }) {
-  const imported = renewals.flatMap((service) => {
-    const receipt = readService(service.notes).setup.receipt;
-    return receipt ? [{ receipt, service }] : [];
+  const recorded: Entry[] = receipts.map((item) => {
+    const details = receiptDetails(item.description);
+    const label = movementTitle(item.description);
+    const lines: ChargeLine[] = details
+      ? [
+          ...(details.development
+            ? [{ label, amount: details.development }]
+            : []),
+          ...packageLines(
+            details.packagePrice,
+            details.billed?.hosting ?? details.hosting,
+            details.billed?.domain ?? details.domain,
+            !details.billed,
+          ),
+        ]
+      : [{ label, amount: Number(item.amount) }];
+    return {
+      id: item.id,
+      date: item.occurred_on,
+      year: Number(item.occurred_on.slice(0, 4)),
+      currency: item.currency,
+      lines,
+      edit: () => onEdit(item),
+      label,
+    };
   });
-  const years = [
-    ...new Set([
-      ...receipts.map((r) => Number(r.occurred_on.slice(0, 4))),
-      ...billing.map((b) => b.billing_year),
-      ...imported.map(({ receipt }) => Number(receipt.date.slice(0, 4))),
-    ]),
-  ].sort((a, b) => b - a);
+  const old: Entry[] = billing.map((item) => ({
+    id: item.id,
+    date: item.charged_on,
+    year: item.charged_on
+      ? Number(item.charged_on.slice(0, 4))
+      : item.billing_year,
+    currency: item.currency,
+    lines: legacyLines(item),
+    empty: chargeTotal(item, "charged") == null,
+    edit: () => onLegacy(item),
+    label: "cobro de servicio",
+  }));
+  const imported: Entry[] = renewals.flatMap((service) => {
+    const receipt = readService(service.notes).setup.receipt;
+    if (!receipt) return [];
+    const label =
+      service.kind === "domain" ? "Dominio · " + service.label : service.label;
+    return [
+      {
+        id: service.id,
+        date: receipt.date,
+        year: Number(receipt.date.slice(0, 4)),
+        currency: receipt.currency,
+        lines: [{ label, amount: receipt.amount ?? null }],
+        edit: () => onService(service),
+        label,
+        serviceOnly: true,
+      },
+    ];
+  });
+  const entries = [...recorded, ...old, ...imported].sort(
+    (a, b) => b.year - a.year || (b.date ?? "").localeCompare(a.date ?? ""),
+  );
+  const years = [...new Set(entries.map((entry) => entry.year))];
   return (
     <div className="receipt-history">
       <div className="receipt-actions">
-        <button className="button subtle small" onClick={() => onAdd()}>
+        <button className="button subtle small" onClick={onAdd}>
           <Plus size={15} /> Registrar cobro
         </button>
       </div>
-      {!years.length && (
+      {!entries.length && (
         <p className="muted-small">Aún no hay cobros registrados.</p>
       )}
       {years.map((year) => {
-        const items = receipts
-          .filter((t) => Number(t.occurred_on.slice(0, 4)) === year)
-          .sort((a, b) => b.occurred_on.localeCompare(a.occurred_on));
-        const legacy = billing.filter((b) => b.billing_year === year);
-        const amounts = groupedAmounts([
-          ...items,
-          ...legacy.flatMap((b) => {
-            const amount = chargeTotal(b, "charged");
-            return amount === null
-              ? []
-              : [{ amount: Number(amount), currency: b.currency }];
-          }),
-        ]);
+        const items = recorded.filter((entry) => entry.year === year);
+        const legacy = old.filter((entry) => entry.year === year);
         return (
           <section className="receipt-year" key={year}>
             <header>
-              <div>
-                <h4>{year}</h4>
-                <span>
-                  {amounts
-                    .map((row) => money(row.amount, row.currency))
-                    .join(" · ")}
-                </span>
-              </div>
-              <button className="small-add" onClick={() => onAdd(year)}>
-                <Plus size={14} /> Agregar cobro
-              </button>
+              <h4>
+                {year}
+                {!entries.some(
+                  (entry) => entry.year === year && !entry.empty,
+                ) && <small> · Sin cobros</small>}
+              </h4>
               {!!(items.length || legacy.length) && (
                 <button
                   className="icon-button"
                   title={"Eliminar cobros de " + year}
                   aria-label={"Eliminar cobros de " + year}
-                  onClick={() => onDelete(year, items, legacy)}
+                  onClick={() =>
+                    onDelete(
+                      year,
+                      receipts.filter((item) =>
+                        items.some((entry) => entry.id === item.id),
+                      ),
+                      billing.filter((item) =>
+                        legacy.some((entry) => entry.id === item.id),
+                      ),
+                    )
+                  }
                 >
                   <Trash2 size={15} />
                 </button>
               )}
             </header>
-            <div className="receipt-grid">
-              {items.map((item) => {
-                const details = receiptDetails(item.description);
-                return (
-                  <article className="receipt-card" key={item.id}>
-                    <header>
-                      <div>
-                        <strong>{movementTitle(item.description)}</strong>
-                        <small>{prettyDate(item.occurred_on)}</small>
-                      </div>
-                      <button
-                        className="icon-button"
-                        aria-label={"Editar " + movementTitle(item.description)}
-                        onClick={() => onEdit(item)}
-                      >
-                        <Pencil size={15} />
-                      </button>
-                    </header>
-                    {details && (
-                      <dl>
-                        {!!details.development && (
-                          <>
-                            <dt>Desarrollo</dt>
-                            <dd>{money(details.development, item.currency)}</dd>
-                          </>
-                        )}
-                        {!!details.packagePrice && (
-                          <>
-                            <dt>Paquete anual</dt>
-                            <dd>
-                              {money(details.packagePrice, item.currency)}
-                            </dd>
-                          </>
-                        )}
-                      </dl>
+            {entries
+              .filter((entry) => entry.year === year && !entry.empty)
+              .map((entry) => (
+                <section className="receipt-entry" key={entry.id}>
+                  <div className="receipt-date">
+                    {entry.date ? (
+                      <time dateTime={entry.date}>
+                        {prettyDate(entry.date)}
+                      </time>
+                    ) : (
+                      <span>Fecha de cobro pendiente</span>
                     )}
-                    <dl className="receipt-total">
-                      <dt>Total cobrado</dt>
-                      <dd>{money(Number(item.amount), item.currency)}</dd>
-                    </dl>
-                    {!!details?.packagePrice && (
-                      <p className="receipt-cost-note">
-                        Hosting{" "}
-                        {details.hosting === null
-                          ? "pendiente"
-                          : money(details.hosting, item.currency)}{" "}
-                        · Dominio{" "}
-                        {details.domain === null
-                          ? "pendiente"
-                          : money(details.domain, item.currency)}
-                        {details.hosting !== null &&
-                          details.domain !== null && (
-                            <strong>
-                              Soporte neto{" "}
-                              {money(
-                                details.packagePrice -
-                                  details.hosting -
-                                  details.domain,
-                                item.currency,
-                              )}
-                            </strong>
+                    <button
+                      className="icon-button"
+                      aria-label={"Editar " + entry.label}
+                      onClick={entry.edit}
+                    >
+                      <Pencil size={14} />
+                    </button>
+                  </div>
+                  <ul>
+                    {entry.lines.map((line) => (
+                      <li key={line.label}>
+                        <span>
+                          {line.label}
+                          {line.derived && (
+                            <small>Según costos registrados</small>
                           )}
-                      </p>
-                    )}
-                  </article>
-                );
-              })}
-              {legacy.map((item) => {
-                const total = chargeTotal(item, "charged");
-                const breakdown = item.cost_breakdown;
-                const support = breakdown?.support
-                  ? calculateSupport(total, breakdown, item.currency, "charged")
-                  : null;
-                return (
-                  <article className="receipt-card" key={item.id}>
-                    <header>
-                      <div>
-                        <strong>Balance anual registrado</strong>
-                        <small>
-                          {item.charged_on
-                            ? prettyDate(item.charged_on)
-                            : "Fecha de cobro pendiente"}
-                        </small>
-                      </div>
-                      <button
-                        className="icon-button"
-                        aria-label="Editar balance anterior"
-                        onClick={() => onLegacy(item)}
-                      >
-                        <Pencil size={15} />
-                      </button>
-                    </header>
-                    <dl className="receipt-total">
-                      <dt>Total cobrado</dt>
-                      <dd>
-                        {total == null
-                          ? "Sin cobro"
-                          : money(total, item.currency)}
-                      </dd>
-                    </dl>
-                    {breakdown && (
-                      <p className="receipt-cost-note">
-                        {["hosting", "domain"].map((kind) => {
-                          const cost = breakdown[kind as "hosting" | "domain"];
-                          return cost?.paid != null ? (
-                            <span key={kind}>
-                              {kind === "hosting" ? "Hosting" : "Dominio"}{" "}
-                              {money(cost.paid, cost.currency)}{" "}
-                            </span>
-                          ) : null;
-                        })}
-                        {support?.status === "ready" && (
-                          <strong>
-                            Soporte neto {money(support.amount, item.currency)}
-                          </strong>
-                        )}
-                      </p>
-                    )}
-                  </article>
-                );
-              })}
-              {imported
-                .filter(
-                  ({ receipt }) => Number(receipt.date.slice(0, 4)) === year,
-                )
-                .map(({ receipt, service }) => (
-                  <article className="receipt-card" key={service.id}>
-                    <header>
-                      <div>
-                        <strong>{service.label}</strong>
-                        <small>
-                          Cobro anterior · {prettyDate(receipt.date)}
-                        </small>
-                      </div>
-                      <button
-                        className="icon-button"
-                        aria-label="Editar cobro anterior del servicio"
-                        onClick={() => onService(service)}
-                      >
-                        <Pencil size={15} />
-                      </button>
-                    </header>
-                    {receipt.amount != null && (
-                      <dl className="receipt-total">
-                        <dt>Importe recibido · solo en ficha</dt>
-                        <dd>{money(receipt.amount, receipt.currency)}</dd>
-                      </dl>
-                    )}
-                  </article>
-                ))}
-            </div>
+                          {line.grouped && <small>Desglose pendiente</small>}
+                          {entry.serviceOnly && (
+                            <small>Registrado en el servicio</small>
+                          )}
+                        </span>
+                        <strong>
+                          {line.amount == null
+                            ? "Sin importe"
+                            : money(line.amount, entry.currency)}
+                        </strong>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              ))}
           </section>
         );
       })}

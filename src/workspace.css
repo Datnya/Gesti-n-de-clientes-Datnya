@@ -985,80 +985,62 @@
   display: flex;
   justify-content: flex-end;
 }
+
 .receipt-year {
-  display: grid;
-  gap: 12px;
+  margin-bottom: 8px;
 }
 .receipt-year > header,
-.receipt-card > header {
+.receipt-date,
+.receipt-entry li {
   display: flex;
   align-items: center;
-  gap: 10px;
   justify-content: space-between;
-}
-.receipt-year > header > div {
-  flex: 1;
-  display: flex;
-  align-items: baseline;
   gap: 12px;
-  flex-wrap: wrap;
+}
+.receipt-year > header {
+  padding: 0 10px 8px;
 }
 .receipt-year h4 {
   margin: 0;
-  font-size: 18px;
+  font-size: 14px;
+  color: #c2c8d1;
 }
-.receipt-year header span,
-.receipt-card small {
-  color: #b9c0ca;
-  font-size: 12px;
+.receipt-entry {
+  border-top: 1px solid #353840;
+  padding: 4px 10px 7px;
 }
-.receipt-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr));
-  gap: 10px;
+.receipt-date {
+  font-size: 11px;
+  color: #bac1cb;
 }
-.receipt-card {
-  padding: 14px;
-  border-radius: 12px;
-  background: #191b1e;
-  border: 1px solid #373940;
-  min-width: 0;
+.receipt-date .icon-button {
+  padding: 5px;
 }
-.receipt-card header strong {
+.receipt-entry ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.receipt-entry li {
+  padding: 8px 0;
   font-size: 13px;
+}
+.receipt-entry li span {
+  min-width: 0;
   overflow-wrap: anywhere;
 }
-.receipt-card header small {
+.receipt-entry li small {
   display: block;
-  margin-top: 4px;
+  margin-top: 2px;
+  font-size: 10px;
+  color: #adb5bf;
 }
-.receipt-card dl {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 6px 10px;
-  margin: 14px 0 0;
-  font-size: 12px;
-}
-.receipt-card dd {
-  margin: 0;
-  text-align: right;
+.receipt-entry li strong {
+  color: #8bdfbf;
+  font-size: 13px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
-}
-.receipt-total {
-  border-top: 1px solid #353840;
-  padding-top: 10px;
-  color: #8bdfbf;
-}
-.receipt-cost-note {
-  color: #b9c0ca;
-  font-size: 11px;
-  line-height: 1.5;
-  margin: 10px 0 0;
-}
-.receipt-cost-note strong {
-  display: block;
-  margin-top: 4px;
+  white-space: nowrap;
 }
 .receipt-full {
   grid-column: 1/-1;

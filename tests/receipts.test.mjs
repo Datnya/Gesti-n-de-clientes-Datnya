@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { receiptDescription, movementTitle } from "../src/lib/receipts.ts";
+import {
+  receiptDescription,
+  movementTitle,
+  packageLines,
+} from "../src/lib/receipts.ts";
 import { financeRows, periodTotals } from "../src/lib/finance.ts";
 import { monthlyNet } from "../src/lib/workspace.ts";
 
@@ -49,4 +53,21 @@ test("Los datos faltantes del paquete no inflan el ingreso neto", () => {
     monthlyNet({ ...data, transactions: [incomplete] }, "2026-11-30"),
     { PEN: 450, USD: 0, pending: 1 },
   );
+});
+
+test("Divide el paquete sin duplicar el total y conserva el importe cuando falta el desglose", () => {
+  assert.deepEqual(
+    packageLines(160, 70, 40, false).map(({ label, amount }) => [
+      label,
+      amount,
+    ]),
+    [
+      ["Hosting", 70],
+      ["Dominio", 40],
+      ["Soporte técnico", 50],
+    ],
+  );
+  assert.deepEqual(packageLines(160, null, 40, true), [
+    { label: "Soporte, hosting y dominio", amount: 160, grouped: true },
+  ]);
 });

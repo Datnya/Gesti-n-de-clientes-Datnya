@@ -99,7 +99,7 @@ import type {
   RenewalPayment,
   Transaction,
 } from "./lib/types";
-import { AnnualLedger } from "./components/AnnualLedger";
+import { ReceiptHistory } from "./components/AnnualLedger";
 import {
   annualBreakdown,
   billingServices,
@@ -1257,6 +1257,22 @@ export default function App() {
         fromForm(form, field) === "" ? null : Number(fromForm(form, field));
       const development = number("development") ?? 0;
       const packagePrice = number("package_price") ?? 0;
+      const billedHosting = number("billed_hosting");
+      const billedDomain = number("billed_domain");
+      const billed =
+        packagePrice && (billedHosting !== null || billedDomain !== null)
+          ? { hosting: billedHosting ?? 0, domain: billedDomain ?? 0 }
+          : undefined;
+      if (
+        billed &&
+        Math.round((billed.hosting + billed.domain) * 100) >
+          Math.round(packagePrice * 100)
+      ) {
+        setToast(
+          "El cobro de hosting y dominio debe caber en el importe del paquete.",
+        );
+        return;
+      }
       const amount = Math.round((development + packagePrice) * 100) / 100;
       const client = editor.clientId ?? previous?.client_id;
       if (!client || !title || amount <= 0 || !date || date > today()) {
@@ -1276,6 +1292,7 @@ export default function App() {
             title,
             development,
             packagePrice,
+            billed,
             hosting: packagePrice ? number("hosting_cost") : null,
             domain: packagePrice ? number("domain_cost") : null,
           }),
@@ -2296,8 +2313,8 @@ export default function App() {
                       )}
                     </details>
                     <details>
-                      <summary>Cobros por año</summary>
-                      <AnnualLedger
+                      <summary>Historial de cobros</summary>
+                      <ReceiptHistory
                         renewals={selectedRenewals}
                         receipts={clientReceipts(
                           data.transactions,
@@ -2306,11 +2323,10 @@ export default function App() {
                         billing={data.annualBilling.filter(
                           (item) => item.client_id === selectedClient.id,
                         )}
-                        onAdd={(year) =>
+                        onAdd={() =>
                           setEditor({
                             kind: "clientReceipt",
                             clientId: selectedClient.id,
-                            billingYear: year,
                           })
                         }
                         onEdit={(item) =>
@@ -3032,7 +3048,7 @@ export default function App() {
                       event: "Objetivo",
                       paid: "Renovación al proveedor",
 
-                      annualBilling: "Editar balance anual",
+                      annualBilling: "Editar cobro de servicio",
                       clientReceipt: "Cobro de cliente",
                     }[editor.kind]
                   }
@@ -3092,7 +3108,6 @@ export default function App() {
                   return (
                     <ClientReceiptForm
                       item={item}
-                      year={editor.billingYear}
                       renewals={renewals}
                       payments={data.renewalPayments.filter((p) =>
                         renewals.some((r) => r.id === p.renewal_id),

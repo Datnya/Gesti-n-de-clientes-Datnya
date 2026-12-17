@@ -13,13 +13,11 @@ import type {
 
 export function ClientReceiptForm({
   item,
-  year,
   renewals,
   payments,
   billing,
 }: {
   item?: Transaction;
-  year?: number;
   renewals: Renewal[];
   payments: RenewalPayment[];
   billing: AnnualBilling[];
@@ -105,12 +103,8 @@ export function ClientReceiptForm({
           <input
             name="occurred_on"
             type="date"
-            min={year && !item ? year + "-01-01" : "2000-01-01"}
-            max={
-              year && !item && year < Number(today().slice(0, 4))
-                ? year + "-12-31"
-                : today()
-            }
+            min="2000-01-01"
+            max={today()}
             required
             value={date}
             onChange={(e) => setDate(e.target.value)}
@@ -153,7 +147,34 @@ export function ClientReceiptForm({
       </div>
       {Number(packagePrice) > 0 && (
         <div className="setup-costs">
-          <strong>Costos incluidos en el paquete</strong>
+          <strong>Desglose de lo cobrado al cliente</strong>
+          <div className="form-grid">
+            <label className="field">
+              <span>Hosting cobrado · {currency}</span>
+              <input
+                name="billed_hosting"
+                type="number"
+                min="0"
+                step=".01"
+                defaultValue={receipt?.billed?.hosting}
+              />
+            </label>
+            <label className="field">
+              <span>Dominio cobrado · {currency}</span>
+              <input
+                name="billed_domain"
+                type="number"
+                min="0"
+                step=".01"
+                defaultValue={receipt?.billed?.domain}
+              />
+            </label>
+          </div>
+          <p>
+            El resto del paquete se muestra como soporte técnico. Si dejas ambos
+            campos vacíos, se usa el costo registrado cuando esté disponible.
+          </p>
+          <strong>Costos que pagaste a proveedores</strong>
           {references.map((ref) => (
             <div key={ref.id}>
               {ref.label} · {money(ref.amount, ref.currency)}{" "}

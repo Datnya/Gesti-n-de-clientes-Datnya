@@ -1,3 +1,6 @@
+import { FinanceChart } from "./components/FinanceChart";
+import { financeRows, periodTotals, categories } from "./lib/finance";
+import type { PaymentRule } from "./lib/workspace";
 import { trustDevice, restoreDevice, forgetDevice } from "./lib/device";
 import { serviceCosts } from "./lib/annual";
 import { credentialText, credentialHtml } from "./lib/credentials";
@@ -101,12 +104,11 @@ type Editor = {
     | "transaction"
     | "event"
     | "paid"
-    | "pastPayment"
     | "annualBilling";
   item?:
     Client | Renewal | Credential | Transaction | CalendarEvent | AnnualBilling;
   clientId?: string;
-  renewalId?: string;
+  schedule?: CalendarEvent;
   billingYear?: number;
 } | null;
 
@@ -416,6 +418,7 @@ export default function App() {
   const [editor, setEditor] = useState<Editor>(null);
   const [selectedClientId, setSelectedClientId] = useState<string | null>(null);
   const [query, setQuery] = useState("");
+  const [period, setPeriod] = useState<string | null>(null);
   const [year, setYear] = useState(new Date().getFullYear());
   const [month, setMonth] = useState(new Date().getMonth());
   const [clientView, setClientView] = useState<"menu" | "registered" | "crm">(
@@ -451,6 +454,30 @@ export default function App() {
   const activeIds = new Set(
     data.clients.filter((c) => activeClient(c, data, day)).map((c) => c.id),
   );
+  const selectedPeriod = period ?? day.slice(0, 7);
+  const financeYear = Number(selectedPeriod.slice(0, 4));
+  const financeMonth = selectedPeriod.slice(5);
+  const periodName = financeMonth
+    ? monthLabel(Number(financeMonth) - 1, financeYear)
+    : String(financeYear);
+  const annualRecords = useMemo(
+    () => financeRows(data, String(financeYear), day),
+    [data, financeYear, day],
+  );
+  const records = annualRecords.filter((t) =>
+    t.occurred_on.startsWith(selectedPeriod),
+  );
+  const movements: import("./lib/finance").FinanceRow[] = [
+    ...records,
+    ...data.transactions.filter(
+      (t) => t.occurred_on > day && t.occurred_on.startsWith(selectedPeriod),
+    ),
+  ].sort((a, b) => b.occurred_on.localeCompare(a.occurred_on));
+  const schedules = data.events.filter((e) => readNotes(e.notes).months);
+  function editSchedule(e: CalendarEvent) {
+    const schedule = data.events.find((s) => s.id === e.id);
+    if (schedule) setEditor({ kind: "transaction", schedule });
+  }
   const net = monthlyNet(data, day);
   const filtered = data.clients.filter(
     (c) =>
@@ -482,10 +509,12 @@ export default function App() {
           })
         }
         edit={(e) =>
-          setEditor({
-            kind: "event",
-            item: data.events.find((item) => item.id === e.id),
-          })
+          readNotes(e.notes).months
+            ? editSchedule(e)
+            : setEditor({
+                kind: "event",
+                item: data.events.find((item) => item.id === e.id),
+              })
         }
         pay={markPaid}
         open={(r) => {
@@ -1128,26 +1157,8 @@ export default function App() {
       await loadData();
       setEditor(null);
       setToast(
-        "Pago guardado en el historial y próximo vencimiento actualizado.",
+        "Pago registrado en Finanzas y próximo vencimiento actualizado.",
       );
-    } else if (editor.kind === "pastPayment") {
-      const renewal = data.renewals.find((r) => r.id === editor.renewalId);
-      if (!renewal) return;
-      await save("renewal_payments", {
-        renewal_id: renewal.id,
-        paid_on: fromForm(form, "paid_on"),
-        renewal_due_on: null,
-        billing_year: fromForm(form, "billing_year")
-          ? Number(fromForm(form, "billing_year"))
-          : Number(fromForm(form, "paid_on").slice(0, 4)),
-        provider_cost: Number(fromForm(form, "provider_cost")),
-        quoted_provider_cost: fromForm(form, "quoted_provider_cost")
-          ? Number(fromForm(form, "quoted_provider_cost"))
-          : null,
-        client_price: null,
-        currency: renewal.currency,
-        notes: optional(fromForm(form, "notes")),
-      });
     } else if (editor.kind === "annualBilling") {
       const year = Number(fromForm(form, "billing_year"));
       const formData = new FormData(form);
@@ -1276,36 +1287,93 @@ export default function App() {
         id,
       );
     } else if (editor.kind === "transaction") {
-      await save(
-        "transactions",
-        {
+      const category =
+        fromForm(form, "category") === "other"
+          ? fromForm(form, "customCategory")
+          : fromForm(form, "category");
+      const description = fromForm(form, "description");
+      if (!category || !description) {
+        setToast("Completa la categoría y la descripción.");
+        return;
+      }
+      const date = fromForm(form, "occurred_on");
+      const kind = fromForm(form, "kind");
+      const currency = fromForm(form, "currency") as Currency;
+      const amount = Number(fromForm(form, "amount"));
+      const frequency = fromForm(form, "frequency");
+      if (
+        kind === "expense" &&
+        (frequency === "monthly" || frequency === "yearly")
+      ) {
+        const source = editor.schedule;
+        const meta = readNotes(source?.notes ?? null);
+        const end = fromForm(form, "end");
+        const paid = meta.rule?.paid ?? {};
+        if (
+          end &&
+          (end < date || Object.values(paid).some((p) => p.date > end))
+        ) {
+          setToast(
+            "La fecha final debe incluir el primer vencimiento y los pagos registrados.",
+          );
+          return;
+        }
+        const rule: PaymentRule = {
+          amount,
+          category,
+          currency,
+          frequency,
+          end: end || undefined,
+          paid,
+        };
+        let notes = encodeNotes(meta.notes, {
+          months: meta.months ?? [],
+          rule,
+        });
+        const payment = {
+          title: description,
+          kind: "task",
           client_id: optional(clientId),
-          kind: fromForm(form, "kind"),
-          category: fromForm(form, "category"),
-          description: fromForm(form, "description"),
-          amount: Number(fromForm(form, "amount")),
-          currency: fromForm(form, "currency"),
-          occurred_on: fromForm(form, "occurred_on"),
-        },
-        id,
-      );
+          event_date: date,
+          remind_days: source?.remind_days ?? 3,
+          completed: false,
+        };
+        if (!source && fromForm(form, "first_paid") === "on") {
+          const changed = toggleValues({ ...payment, notes } as CalendarEvent);
+          if (changed.notes) notes = changed.notes;
+        }
+        const ok = await save(
+          "calendar_events",
+          { ...payment, notes },
+          source?.id,
+        );
+        if (ok && !source) {
+          setPeriod(date.slice(0, 7));
+          setToast("Pago recurrente guardado en Finanzas y Calendario.");
+        }
+      } else {
+        if (editor.schedule) return;
+        const ok = await save(
+          "transactions",
+          {
+            client_id: optional(clientId),
+            kind,
+            category,
+            description,
+            amount,
+            currency,
+            occurred_on: date,
+          },
+          id,
+        );
+        if (ok && !date.startsWith(selectedPeriod)) setPeriod(date.slice(0, 7));
+      }
     } else if (editor.kind === "event") {
       if (!fromForm(form, "title")) {
         setToast("Escribe el objetivo.");
         return;
       }
-      const monthly = fromForm(form, "monthly") === "on";
-      const previous = readNotes(
-        (editor.item as CalendarEvent | undefined)?.notes ?? null,
-      );
-      if (
-        previous.months &&
-        !monthly &&
-        !window.confirm(
-          "¿Convertir la serie en un objetivo único y quitar sus repeticiones?",
-        )
-      )
-        return;
+
       const date = fromForm(form, "event_date");
       const saved = await save(
         "calendar_events",
@@ -1315,9 +1383,7 @@ export default function App() {
           title: fromForm(form, "title"),
           event_date: fromForm(form, "event_date"),
           remind_days: Number(fromForm(form, "remind_days")),
-          notes: encodeNotes(optional(fromForm(form, "notes")), {
-            months: monthly ? (previous.months ?? []) : undefined,
-          }),
+          notes: optional(fromForm(form, "notes")),
           completed:
             (form.elements.namedItem("completed") as HTMLInputElement)
               ?.checked ?? false,
@@ -1337,13 +1403,7 @@ export default function App() {
   }
 
   async function deleteEditorItem() {
-    if (
-      !editor ||
-      editor.kind === "paid" ||
-      editor.kind === "pastPayment" ||
-      !editor.item?.id
-    )
-      return;
+    if (!editor || editor.kind === "paid" || !editor.item?.id) return;
     const tables = {
       client: "clients",
       renewal: "renewals",
@@ -1376,7 +1436,7 @@ export default function App() {
 
     setRevealed({});
     if (next === "calendar") selectDate(today());
-    if (next === "finances") setYear(new Date().getFullYear());
+    if (next === "finances") setPeriod(null);
     window.scrollTo(0, 0);
     setView(next);
     setMobileOpen(false);
@@ -2038,123 +2098,52 @@ export default function App() {
                                     </strong>
                                   </span>
                                 </div>
-                                {costs && (
-                                  <div className="price-pair">
-                                    <div>
-                                      <span>
-                                        {!renewal.first_purchased_on
-                                          ? "Primer registro"
-                                          : renewal.billing_months === 12
-                                            ? "Primer año"
-                                            : "Primer periodo"}{" "}
-                                        · pagado
-                                      </span>
-                                      <strong>
-                                        {costs.initial
-                                          ? money(
-                                              costs.initial.amount,
-                                              costs.initial.currency,
-                                            )
-                                          : "Sin registrar"}
-                                      </strong>
-                                    </div>
-                                    <div>
-                                      <span>
-                                        {renewal.billing_months === 12
-                                          ? "Desde el segundo año"
-                                          : "Próximo periodo"}{" "}
-                                        · estimado
-                                      </span>
-                                      <strong>
-                                        {costs.renewal
-                                          ? money(
-                                              costs.renewal.amount,
-                                              costs.renewal.currency,
-                                            )
-                                          : "Sin registrar"}
-                                      </strong>
-                                    </div>
+                                <div className="price-pair">
+                                  <div>
+                                    <span>
+                                      {!renewal.first_purchased_on
+                                        ? "Primer registro"
+                                        : renewal.billing_months === 12
+                                          ? "Primer año"
+                                          : "Primer periodo"}{" "}
+                                      · pagado
+                                    </span>
+                                    <strong>
+                                      {costs.initial
+                                        ? money(
+                                            costs.initial.amount,
+                                            costs.initial.currency,
+                                          )
+                                        : "Sin registrar"}
+                                    </strong>
                                   </div>
-                                )}
+                                  <div>
+                                    <span>
+                                      {renewal.billing_months === 12
+                                        ? "Desde el segundo año"
+                                        : "Próximo periodo"}{" "}
+                                      · estimado
+                                    </span>
+                                    <strong>
+                                      {costs.renewal
+                                        ? money(
+                                            costs.renewal.amount,
+                                            costs.renewal.currency,
+                                          )
+                                        : "Sin registrar"}
+                                    </strong>
+                                  </div>
+                                  <button
+                                    className="button subtle small service-paid-button"
+                                    onClick={() => markPaid(renewal)}
+                                  >
+                                    <Check size={14} /> Registrar pago actual
+                                  </button>
+                                </div>
                                 {renewal.notes && (
                                   <p className="service-note">
                                     <strong>Observaciones:</strong>{" "}
                                     {renewal.notes}
-                                  </p>
-                                )}
-                                <button
-                                  className="button subtle small service-paid-button"
-                                  onClick={() => markPaid(renewal)}
-                                >
-                                  <Check size={14} /> Registrar pago actual
-                                </button>
-                                <div className="service-history-head">
-                                  <strong>
-                                    Historial de pagos ({history.length})
-                                  </strong>
-                                  <button
-                                    className="small-add"
-                                    onClick={() =>
-                                      setEditor({
-                                        kind: "pastPayment",
-                                        renewalId: renewal.id,
-                                      })
-                                    }
-                                  >
-                                    <Plus size={14} /> Agregar pago anterior
-                                  </button>
-                                </div>
-                                {history.length ? (
-                                  history.map((payment) => (
-                                    <div
-                                      className="service-payment"
-                                      key={payment.id}
-                                    >
-                                      <span>
-                                        Año{" "}
-                                        {payment.billing_year ??
-                                          payment.paid_on.slice(0, 4)}{" "}
-                                        · pago del {prettyDate(payment.paid_on)}
-                                      </span>
-                                      <span>
-                                        Pagado al proveedor:{" "}
-                                        {money(
-                                          Number(payment.provider_cost),
-                                          payment.currency,
-                                        )}
-                                      </span>
-                                      {payment.quoted_provider_cost !==
-                                        null && (
-                                        <span>
-                                          Estimado para ese año:{" "}
-                                          {money(
-                                            Number(
-                                              payment.quoted_provider_cost,
-                                            ),
-                                            payment.currency,
-                                          )}
-                                        </span>
-                                      )}
-                                      {payment.client_price !== null && (
-                                        <span>
-                                          Cobro asociado a este servicio
-                                          (registro anterior):{" "}
-                                          {money(
-                                            Number(payment.client_price),
-                                            payment.currency,
-                                          )}
-                                        </span>
-                                      )}
-                                      {payment.notes && (
-                                        <small>{payment.notes}</small>
-                                      )}
-                                    </div>
-                                  ))
-                                ) : (
-                                  <p className="muted-small">
-                                    Aún no hay pagos en el historial. Puedes
-                                    agregar los años anteriores sin alterar el
-                                    próximo vencimiento.
                                   </p>
                                 )}
                               </div>
@@ -2458,44 +2447,80 @@ export default function App() {
                   <h1>
                     Finanzas<span className="period">.</span>
                   </h1>
-                  <p>
-                    Registra los ingresos y egresos reales de todos tus
-                    proyectos.
-                  </p>
                 </div>
                 <button
-                  className="button primary"
+                  className="button primary new-movement"
                   onClick={() => setEditor({ kind: "transaction" })}
                 >
                   <Plus size={17} /> Nuevo movimiento
+                </button>
+              </div>
+              <div className="period-controls">
+                <select
+                  aria-label="Mes o año completo"
+                  value={financeMonth}
+                  onChange={(e) =>
+                    setPeriod(
+                      String(financeYear) +
+                        (e.target.value ? "-" + e.target.value : ""),
+                    )
+                  }
+                >
+                  <option value="">Todo el año</option>
+                  {Array.from({ length: 12 }, (_, i) => (
+                    <option key={i} value={String(i + 1).padStart(2, "0")}>
+                      {monthLabel(i, financeYear).split(" ")[0]}
+                    </option>
+                  ))}
+                </select>
+                <div className="year-controls">
+                  <button
+                    className="icon-button"
+                    aria-label="Año anterior"
+                    onClick={() =>
+                      setPeriod(
+                        String(financeYear - 1) + selectedPeriod.slice(4),
+                      )
+                    }
+                  >
+                    <ChevronLeft size={17} />
+                  </button>
+                  <span>{financeYear}</span>
+                  <button
+                    className="icon-button"
+                    aria-label="Año siguiente"
+                    onClick={() =>
+                      setPeriod(
+                        String(financeYear + 1) + selectedPeriod.slice(4),
+                      )
+                    }
+                  >
+                    <ChevronRight size={17} />
+                  </button>
+                </div>
+                <button className="small-add" onClick={() => setPeriod(null)}>
+                  Este mes
                 </button>
               </div>
               <div className="finance-stats">
                 {(["PEN", "USD"] as Currency[])
                   .filter(
                     (currency) =>
-                      currency === "PEN" ||
-                      data.transactions.some((t) => t.currency === currency),
+                      (currency === "PEN" && !annualRecords.length) ||
+                      annualRecords.some((t) => t.currency === currency),
                   )
                   .map((currency) => {
-                    const relevant = data.transactions.filter(
-                      (t) =>
-                        t.currency === currency &&
-                        parseDay(t.occurred_on).getFullYear() === year,
+                    const { income, expense, balance } = periodTotals(
+                      records,
+                      currency,
                     );
-                    const income = relevant
-                      .filter((t) => t.kind === "income")
-                      .reduce((s, t) => s + Number(t.amount), 0);
-                    const expense = relevant
-                      .filter((t) => t.kind === "expense")
-                      .reduce((s, t) => s + Number(t.amount), 0);
                     return (
                       <div className="finance-currency" key={currency}>
                         <span className="currency-title">
                           {currency === "PEN"
                             ? "Soles peruanos"
                             : "Dólares estadounidenses"}{" "}
-                          · {year}
+                          · {periodName}
                         </span>
                         <div className="finance-mini-grid">
                           <div>
@@ -2506,118 +2531,145 @@ export default function App() {
                           </div>
                           <div>
                             <span>
-                              <ArrowUpRight size={16} /> Egresos
+                              <ArrowUpRight size={16} /> Gastos
                             </span>
                             <strong>{money(expense, currency)}</strong>
                           </div>
                           <div>
                             <span>
-                              <Wallet size={16} /> Balance
+                              <Wallet size={16} />{" "}
+                              {income >= expense ? "Ahorro" : "Déficit"}
                             </span>
                             <strong
                               className={income - expense < 0 ? "negative" : ""}
                             >
-                              {money(income - expense, currency)}
+                              {money(balance, currency)}
                             </strong>
                           </div>
                         </div>
+                        <FinanceChart
+                          records={annualRecords}
+                          day={day}
+                          year={financeYear}
+                          selected={financeMonth}
+                          currency={currency}
+                          choose={setPeriod}
+                        />
                       </div>
                     );
                   })}
               </div>
+              {!!schedules.length && (
+                <details className="panel scheduled">
+                  <summary>Pagos recurrentes ({schedules.length})</summary>
+                  {schedules.map((e) => {
+                    const rule = readNotes(e.notes).rule;
+                    return (
+                      <button key={e.id} onClick={() => editSchedule(e)}>
+                        <span>
+                          {e.title}
+                          <small>
+                            {rule?.frequency === "yearly" ? "Anual" : "Mensual"}{" "}
+                            · Desde el {prettyDate(e.event_date)}
+                            {rule?.end
+                              ? " hasta el " + prettyDate(rule.end)
+                              : ""}
+                          </small>
+                        </span>
+                        {rule
+                          ? money(rule.amount, rule.currency)
+                          : "Configurar importe"}
+                        <Pencil size={14} />
+                      </button>
+                    );
+                  })}
+                </details>
+              )}
               <section className="panel movements-panel">
                 <div className="payment-heading">
                   <div>
-                    <span className="eyebrow">REGISTRO REAL</span>
+                    <span className="eyebrow">DETALLE DEL PERIODO</span>
                     <h2>Movimientos</h2>
                   </div>
-                  <div className="year-controls">
-                    <button
-                      className="icon-button"
-                      onClick={() => setYear(year - 1)}
-                      aria-label="Año anterior"
-                    >
-                      <ChevronLeft size={18} />
-                    </button>
-                    <span>{year}</span>
-                    <button
-                      className="icon-button"
-                      onClick={() => setYear(year + 1)}
-                      aria-label="Año siguiente"
-                    >
-                      <ChevronRight size={18} />
-                    </button>
-                  </div>
+                  <span className="period-name">{periodName}</span>
                 </div>
-                {data.transactions.filter(
-                  (t) => parseDay(t.occurred_on).getFullYear() === year,
-                ).length ? (
+                {movements.length ? (
                   <div className="transaction-list">
-                    {data.transactions
-                      .filter(
-                        (t) => parseDay(t.occurred_on).getFullYear() === year,
-                      )
-                      .map((transaction) => (
-                        <div className="transaction-row" key={transaction.id}>
-                          <div
-                            className={`transaction-icon ${transaction.kind}`}
-                          >
-                            {transaction.kind === "income" ? (
-                              <ArrowDownLeft size={19} />
-                            ) : (
-                              <ArrowUpRight size={19} />
-                            )}
-                          </div>
-                          <div className="transaction-main">
-                            <strong>{transaction.description}</strong>
-                            <span>
-                              {transaction.category} ·{" "}
-                              {getClient(data, transaction.client_id)
-                                ?.company_name ?? "General"}{" "}
-                              · {prettyDate(transaction.occurred_on)}
-                            </span>
-                          </div>
-                          <strong
-                            className={`transaction-amount ${transaction.kind}`}
-                          >
-                            {transaction.kind === "income" ? "+" : "−"}
-                            {money(
-                              Number(transaction.amount),
-                              transaction.currency,
-                            )}
-                          </strong>
-                          <button
-                            className="icon-button"
-                            title="Editar"
-                            onClick={() =>
-                              setEditor({
-                                kind: "transaction",
-                                item: transaction,
-                              })
-                            }
-                          >
-                            <Pencil size={16} />
-                          </button>
-                          <button
-                            className="icon-button"
-                            title="Eliminar"
-                            onClick={() =>
-                              void remove(
-                                "transactions",
-                                transaction.id,
-                                transaction.description,
-                              )
-                            }
-                          >
-                            <Trash2 size={16} />
-                          </button>
+                    {movements.map((transaction) => (
+                      <div className="transaction-row" key={transaction.id}>
+                        <div className={`transaction-icon ${transaction.kind}`}>
+                          {transaction.kind === "income" ? (
+                            <ArrowDownLeft size={19} />
+                          ) : (
+                            <ArrowUpRight size={19} />
+                          )}
                         </div>
-                      ))}
+                        <div className="transaction-main">
+                          <strong>{transaction.description}</strong>
+                          <span>
+                            {transaction.occurred_on > day && "Programado · "}
+                            {transaction.category} ·{" "}
+                            {getClient(data, transaction.client_id)
+                              ?.company_name ?? "General"}{" "}
+                            · {prettyDate(transaction.occurred_on)}
+                          </span>
+                        </div>
+                        <strong
+                          className={`transaction-amount ${transaction.kind}`}
+                        >
+                          {transaction.kind === "income" ? "+" : "−"}
+                          {money(
+                            Number(transaction.amount),
+                            transaction.currency,
+                          )}
+                        </strong>
+                        {transaction.schedule ? (
+                          <button
+                            className="small-add"
+                            title="Ver pago en el calendario"
+                            onClick={() => {
+                              openView("calendar");
+                              selectDate(transaction.occurred_on);
+                            }}
+                          >
+                            Ver pago
+                          </button>
+                        ) : (
+                          <>
+                            <button
+                              className="icon-button"
+                              title="Editar"
+                              onClick={() =>
+                                setEditor({
+                                  kind: "transaction",
+                                  item: transaction,
+                                })
+                              }
+                            >
+                              <Pencil size={16} />
+                            </button>
+                            <button
+                              className="icon-button"
+                              title="Eliminar"
+                              onClick={() =>
+                                void remove(
+                                  "transactions",
+                                  transaction.id,
+                                  transaction.description,
+                                )
+                              }
+                            >
+                              <Trash2 size={16} />
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    ))}
                   </div>
                 ) : (
                   <Empty
                     icon={Wallet}
-                    title="Todavía no hay movimientos"
+                    title="Sin movimientos en este periodo"
                     text="Registra ingresos por proyectos o gastos de herramientas y servicios."
                     action={
                       <button
@@ -2810,10 +2862,12 @@ export default function App() {
                       client: "Cliente",
                       renewal: "Vencimiento",
                       credential: "Acceso",
-                      transaction: "Movimiento",
+                      transaction: editor.schedule
+                        ? "Pago recurrente"
+                        : "Movimiento",
                       event: "Objetivo",
                       paid: "Registrar pago",
-                      pastPayment: "Pago anterior",
+
                       annualBilling: "Balance anual",
                     }[editor.kind]
                   }
@@ -2840,19 +2894,9 @@ export default function App() {
                 />
               )}
               {editor.kind === "paid" && (
-                <PaymentFields
-                  renewal={editor.item as Renewal}
-                  historical={false}
-                />
+                <PaymentFields renewal={editor.item as Renewal} />
               )}
-              {editor.kind === "pastPayment" && (
-                <PaymentFields
-                  renewal={data.renewals.find(
-                    (r) => r.id === editor.renewalId,
-                  )!}
-                  historical
-                />
-              )}
+
               {editor.kind === "annualBilling" && (
                 <AnnualBillingFields
                   item={editor.item as AnnualBilling | undefined}
@@ -2877,6 +2921,7 @@ export default function App() {
               {editor.kind === "transaction" && (
                 <TransactionFields
                   item={editor.item as Transaction | undefined}
+                  schedule={editor.schedule}
                   clients={data.clients}
                 />
               )}
@@ -2896,6 +2941,27 @@ export default function App() {
                     <Trash2 size={15} /> Eliminar
                   </button>
                 )}
+                {editor.schedule &&
+                  !readNotes(editor.schedule.notes).months?.length && (
+                    <button
+                      className="delete-link modal-delete"
+                      type="button"
+                      onClick={async () => {
+                        if (
+                          editor.schedule &&
+                          (await remove(
+                            "calendar_events",
+                            editor.schedule.id,
+                            "este pago recurrente",
+                          ))
+                        )
+                          setEditor(null);
+                      }}
+                    >
+                      <Trash2 size={15} />
+                      Eliminar
+                    </button>
+                  )}
                 <button
                   type="button"
                   className="button subtle"
@@ -3264,21 +3330,13 @@ function RenewalFields({
     </>
   );
 }
-function PaymentFields({
-  renewal,
-  historical,
-}: {
-  renewal: Renewal;
-  historical: boolean;
-}) {
+function PaymentFields({ renewal }: { renewal: Renewal }) {
   return (
     <>
       <p className="form-hint">
         <strong>{renewal.label}</strong> · {kindLabel[renewal.kind]} ·{" "}
         {renewal.currency}.{" "}
-        {historical
-          ? "Agrega un pago realizado anteriormente. No cambiará el próximo vencimiento ni creará un movimiento financiero duplicado."
-          : `Vencimiento actual: ${prettyDate(renewal.due_date)}. Al guardar, se registrará el egreso real y se avanzará el vencimiento ${renewal.billing_months} meses.`}
+        {`Vence el ${prettyDate(renewal.due_date)}. Al guardar, el pago se registrará en Finanzas y el vencimiento avanzará ${renewal.billing_months} meses.`}
       </p>
       <div className="form-grid">
         <Field
@@ -3296,34 +3354,15 @@ function PaymentFields({
           step="0.01"
           required
         />
-        {historical && (
-          <Field
-            label="Año al que corresponde (si difiere de la fecha del pago)"
-            name="billing_year"
-            type="number"
-            min={2000}
-            max={2100}
-          />
-        )}
-        {historical && (
-          <Field
-            label="Costo estimado que te dio el proveedor ese año (opcional)"
-            name="quoted_provider_cost"
-            type="number"
-            min={0}
-            step="0.01"
-          />
-        )}
-        {!historical && (
-          <Field
-            label="Costo estimado para la próxima renovación"
-            name="next_provider_cost"
-            type="number"
-            defaultValue={renewal.provider_cost}
-            min={0}
-            step="0.01"
-          />
-        )}
+
+        <Field
+          label="Costo estimado para la próxima renovación"
+          name="next_provider_cost"
+          type="number"
+          defaultValue={renewal.provider_cost}
+          min={0}
+          step="0.01"
+        />
       </div>
       <Notes />
     </>
@@ -3725,41 +3764,89 @@ function CredentialFields({
 function TransactionFields({
   item,
   clients,
+  schedule,
 }: {
   item?: Transaction;
   clients: Client[];
+  schedule?: CalendarEvent;
 }) {
+  const settings = readNotes(schedule?.notes ?? null);
+  const rule = settings.rule;
+  const [kind, setKind] = useState(
+    schedule ? "expense" : (item?.kind ?? "income"),
+  );
+  const [frequency, setFrequency] = useState(
+    rule?.frequency ?? ((schedule ? "monthly" : "once") as string),
+  );
+  const initialCategory = rule?.category ?? item?.category ?? "";
+  const [category, setCategory] = useState(
+    initialCategory && !categories.includes(initialCategory)
+      ? "other"
+      : initialCategory,
+  );
+  const recurring = kind === "expense" && frequency !== "once";
+  const locked = !!settings.months?.length;
+
   return (
     <>
       <div className="form-grid">
-        <Select
-          label="Tipo"
-          name="kind"
-          value={item?.kind ?? "income"}
-          options={[
-            { value: "income", label: "Ingreso" },
-            { value: "expense", label: "Egreso" },
-          ]}
+        <label className="field">
+          <span>Tipo</span>
+          <select
+            name="kind"
+            value={kind}
+            onChange={(e) =>
+              setKind(e.target.value === "expense" ? "expense" : "income")
+            }
+          >
+            {!schedule && <option value="income">Ingreso</option>}
+            <option value="expense">Egreso</option>
+          </select>
+        </label>
+        <ClientSelect
+          clients={clients}
+          value={item?.client_id ?? schedule?.client_id}
         />
-        <ClientSelect clients={clients} value={item?.client_id} />
-        <Field
-          label="Categoría"
-          name="category"
-          defaultValue={item?.category}
-          required
-          placeholder="Página web, plataforma, herramientas…"
-        />
+        <label className="field">
+          <span>
+            Categoría <b>*</b>
+          </span>
+          <select
+            name="category"
+            value={category}
+            onChange={(e) => setCategory(e.target.value)}
+            required
+          >
+            <option value="" disabled>
+              Elige una categoría
+            </option>
+            {categories.map((c) => (
+              <option key={c}>{c}</option>
+            ))}
+            <option value="other">Otros</option>
+          </select>
+        </label>
+        {category === "other" && (
+          <Field
+            label="Especifica la categoría"
+            name="customCategory"
+            defaultValue={
+              categories.includes(initialCategory) ? "" : initialCategory
+            }
+            required
+          />
+        )}
         <Field
           label="Descripción"
           name="description"
-          defaultValue={item?.description}
+          defaultValue={item?.description ?? schedule?.title}
           required
         />
         <Field
           label="Monto"
           name="amount"
           type="number"
-          defaultValue={item?.amount}
+          defaultValue={item?.amount ?? rule?.amount}
           min={0}
           step="0.01"
           required
@@ -3767,25 +3854,78 @@ function TransactionFields({
         <Select
           label="Moneda"
           name="currency"
-          value={item?.currency ?? "PEN"}
+          value={item?.currency ?? rule?.currency ?? "PEN"}
           options={[
             { value: "PEN", label: "Soles (PEN)" },
             { value: "USD", label: "Dólares (USD)" },
           ]}
         />
-        <Field
-          label="Fecha"
-          name="occurred_on"
-          type="date"
-          defaultValue={item?.occurred_on ?? today()}
-          required
-        />
+        {kind === "expense" && !item && (
+          <label className="field">
+            <span>Frecuencia del pago</span>
+            <select
+              name="frequency"
+              value={frequency}
+              onChange={(e) => setFrequency(e.target.value)}
+            >
+              {!schedule && <option value="once">Una sola vez</option>}
+              <option
+                value="monthly"
+                disabled={locked && frequency !== "monthly"}
+              >
+                Mensual
+              </option>
+              <option
+                value="yearly"
+                disabled={locked && frequency !== "yearly"}
+              >
+                Anual
+              </option>
+            </select>
+          </label>
+        )}
+        <label className="field">
+          <span>
+            {recurring ? "Primer vencimiento" : "Fecha"} <b>*</b>
+          </span>
+          <input
+            name="occurred_on"
+            type="date"
+            required
+            readOnly={locked}
+            defaultValue={item?.occurred_on ?? schedule?.event_date ?? today()}
+          />
+        </label>
+        {recurring && schedule && (
+          <Field
+            label="Repetir hasta"
+            name="end"
+            type="date"
+            defaultValue={rule?.end}
+          />
+        )}
       </div>
-      <p className="form-hint">
-        En ingresos, registra aquí solo el importe que te corresponde. Los
-        cobros anuales de hosting, dominio y soporte se anotan una sola vez en
-        la ficha del cliente.
-      </p>
+      {recurring && !schedule && (
+        <label className="checkbox-field">
+          <input type="checkbox" name="first_paid" />
+          Ya pagué el primer vencimiento
+        </label>
+      )}
+      {recurring && (
+        <p className="form-hint">
+          El calendario lo repetirá cada{" "}
+          {frequency === "yearly" ? "año" : "mes"} desde el primer vencimiento.
+          Marca el pago para sumarlo a tus egresos.{" "}
+          {schedule &&
+            "Puedes indicar una fecha de fin sin perder los pagos anteriores."}
+        </p>
+      )}
+      {kind === "income" && (
+        <p className="form-hint">
+          Registra el importe que te corresponde. Evita duplicar cobros ya
+          registrados.
+        </p>
+      )}
     </>
   );
 }
@@ -3797,7 +3937,7 @@ function EventFields({
   clients: Client[];
 }) {
   const meta = readNotes(item?.notes ?? null);
-  const [repeat, setRepeat] = useState(Boolean(meta.months));
+
   return (
     <>
       <div className="form-grid">
@@ -3835,33 +3975,17 @@ function EventFields({
           required
         />
       </div>
+
+      <Notes value={meta.notes} />
+
       <label className="checkbox-field">
         <input
+          name="completed"
           type="checkbox"
-          name="monthly"
-          checked={repeat}
-          onChange={(e) => setRepeat(e.target.checked)}
-        />
-        Gasto recurrente · repetir cada mes
+          defaultChecked={item?.completed ?? false}
+        />{" "}
+        Marcar como completado
       </label>
-      {repeat && (
-        <p className="muted-small">
-          Se repite desde la fecha elegida. En meses más cortos se usa el último
-          día. Editar o eliminar afecta a toda la serie. Marca cada pago en la
-          agenda.
-        </p>
-      )}
-      <Notes value={meta.notes} />
-      {!repeat && (
-        <label className="checkbox-field">
-          <input
-            name="completed"
-            type="checkbox"
-            defaultChecked={item?.completed ?? false}
-          />{" "}
-          Marcar como completado
-        </label>
-      )}
     </>
   );
 }

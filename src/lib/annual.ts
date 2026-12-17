@@ -98,7 +98,6 @@ export function serviceCosts(
   billing: AnnualBilling[],
   services: Renewal[],
 ) {
-  if (r.kind !== "hosting" && r.kind !== "domain") return null;
   const kind = r.kind;
   const payments = history
     .filter((p) => p.renewal_id === r.id)
@@ -107,6 +106,7 @@ export function serviceCosts(
         paymentYear(a) - paymentYear(b) || a.paid_on.localeCompare(b.paid_on),
     );
   const bills =
+    (kind === "hosting" || kind === "domain") &&
     services.filter((s) => s.kind === kind).length === 1
       ? billing
           .filter(
@@ -123,8 +123,10 @@ export function serviceCosts(
         payments[0] ? paymentYear(payments[0]) : Infinity,
       );
   const first = payments.find((p) => paymentYear(p) === firstYear);
-  const annualCost = bills.find((b) => b.billing_year === firstYear)
-    ?.cost_breakdown?.[kind];
+  const annualCost =
+    kind === "hosting" || kind === "domain"
+      ? bills.find((b) => b.billing_year === firstYear)?.cost_breakdown?.[kind]
+      : null;
   const initial = first
     ? { amount: Number(first.provider_cost), currency: first.currency }
     : annualCost?.paid != null

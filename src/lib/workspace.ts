@@ -6,7 +6,25 @@ import type { CalendarEvent, Client, Data, Currency } from "./types";
 // Legacy plain-text notes remain readable without a migration.
 const prefix = "DM:1:";
 export type Activity = "auto" | "active" | "inactive";
-type Settings = { activity?: Activity; months?: string[] };
+
+export type PaymentRule = {
+  frequency: "monthly" | "yearly";
+  amount: number;
+  currency: Currency;
+  category: string;
+  end?: string;
+  paid: Record<
+    string,
+    {
+      date: string;
+      title: string;
+      currency: Currency;
+      category: string;
+      amount: number;
+    }
+  >;
+};
+type Settings = { activity?: Activity; months?: string[]; rule?: PaymentRule };
 export function encodeNotes(notes: string | null, settings: Settings) {
   if (
     !settings.months &&
@@ -33,6 +51,7 @@ export function readNotes(
           notes: value.notes,
           activity: value.activity,
           months: value.months,
+          rule: value.rule,
         };
     } catch {
       /* preserve plain text */
@@ -75,19 +94,46 @@ export function monthEvents(
   return events.flatMap((e) => {
     const start = parseDay(e.event_date);
     const n = (year - start.getFullYear()) * 12 + month - start.getMonth();
-    const { months } = readNotes(e.notes);
+    const { months, rule } = readNotes(e.notes);
     if (!months) return n === 0 ? [e] : [];
-    if (n < 0) return [];
+    if (n < 0 || (rule?.frequency === "yearly" && n % 12 !== 0)) return [];
     const event_date = addMonths(e.event_date, n);
+    if (rule?.end && event_date > rule.end) return [];
+    const snapshot = rule?.paid[event_date.slice(0, 7)];
     return [
-      { ...e, event_date, completed: months.includes(event_date.slice(0, 7)) },
+      {
+        ...e,
+        title: snapshot?.title ?? e.title,
+        event_date: snapshot?.date ?? event_date,
+        completed: months.includes(event_date.slice(0, 7)),
+      },
     ];
   });
 }
 export function toggleValues(e: CalendarEvent) {
-  const { months, notes } = readNotes(e.notes);
+  const { months, notes, rule } = readNotes(e.notes);
   if (!months) return { completed: !e.completed };
   const key = e.event_date.slice(0, 7);
+  if (rule) {
+    const paid = { ...rule.paid };
+    if (months.includes(key)) delete paid[key];
+    else
+      paid[key] = {
+        date: e.event_date,
+        title: e.title,
+        category: rule.category,
+        amount: rule.amount,
+        currency: rule.currency,
+      };
+    return {
+      notes: encodeNotes(notes, {
+        months: months.includes(key)
+          ? months.filter((m) => m !== key)
+          : [...months, key],
+        rule: { ...rule, paid },
+      }),
+    };
+  }
   return {
     notes: encodeNotes(notes, {
       months: months.includes(key)

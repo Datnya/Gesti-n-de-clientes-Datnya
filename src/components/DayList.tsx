@@ -1,6 +1,6 @@
 import { CalendarDays, Check, Pencil, Plus, Repeat2 } from "lucide-react";
 import type { CalendarEvent, Data, Renewal } from "../lib/types";
-import { prettyDate, today } from "../lib/dates";
+import { money, prettyDate, today } from "../lib/dates";
 import { readNotes } from "../lib/workspace";
 type Props = {
   date: string;
@@ -72,6 +72,7 @@ export function DayList({
       ))}
       {items.map((e) => {
         const info = readNotes(e.notes);
+        const amount = info.rule?.paid[e.event_date.slice(0, 7)] ?? info.rule;
         return (
           <div
             key={e.id}
@@ -97,12 +98,15 @@ export function DayList({
                 {info.months && <Repeat2 size={13} />}
                 {[
                   info.months
-                    ? "Gasto mensual"
+                    ? info.rule?.frequency === "yearly"
+                      ? "Gasto anual"
+                      : "Gasto mensual"
                     : {
                         task: "Objetivo",
                         deadline: "Entrega",
                         meeting: "Reunión",
                       }[e.kind],
+                  amount && money(amount.amount, amount.currency),
                   company(e.client_id),
                   info.notes,
                 ]
@@ -112,7 +116,7 @@ export function DayList({
             </button>
             <button
               className="icon-button"
-              title={info.months ? "Editar serie mensual" : "Editar objetivo"}
+              title={info.months ? "Editar pago recurrente" : "Editar objetivo"}
               onClick={() => edit(e)}
             >
               <Pencil size={15} />

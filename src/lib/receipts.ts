@@ -1,3 +1,4 @@
+import { readReceivable } from "./receivables.ts";
 import type { Transaction } from "./types";
 
 export type ReceiptDetails = {
@@ -86,6 +87,7 @@ export function packageLines(
 
 export function clientReceipts(transactions: Transaction[], clientId: string) {
   return transactions.filter(
-    (t) => t.kind === "income" && t.client_id === clientId,
+    (t) =>
+      t.kind === "income" && t.client_id === clientId && !readReceivable(t),
   );
 }

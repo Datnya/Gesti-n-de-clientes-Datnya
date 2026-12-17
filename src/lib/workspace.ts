@@ -1,3 +1,4 @@
+import { readReceivable } from "./receivables.ts";
 import { netReceipt, receiptDetails } from "./receipts.ts";
 import { calculateSupport, chargeTotal, itemizedCharge } from "./annual.ts";
 import { addMonths, parseDay } from "./dates.ts";
@@ -155,7 +156,7 @@ export function monthlyNet(data: Data, day: string) {
   // Ordinary service receipts live in finances. Annual receipts are recognized
   // on collection, with provider costs deducted once in the client's currency.
   for (const t of data.transactions) {
-    if (!inPeriod(t.occurred_on)) continue;
+    if (!inPeriod(t.occurred_on) || readReceivable(t)) continue;
     const receipt = t.kind === "income" ? receiptDetails(t.description) : null;
     if (receipt) {
       const net = netReceipt(receipt);

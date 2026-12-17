@@ -1,3 +1,14 @@
+import {
+  CollectionFields,
+  ReceivableFields,
+  Receivables,
+} from "./components/Receivables";
+import {
+  encodeReceivable,
+  pendingCategory,
+  readReceivable,
+  settlement,
+} from "./lib/receivables";
 import { ClientReceiptForm } from "./components/ClientReceiptForm";
 import {
   clientReceipts,
@@ -121,7 +132,9 @@ type Editor = {
     | "event"
     | "paid"
     | "annualBilling"
-    | "clientReceipt";
+    | "clientReceipt"
+    | "receivable"
+    | "collectReceivable";
   item?:
     Client | Renewal | Credential | Transaction | CalendarEvent | AnnualBilling;
   clientId?: string;
@@ -488,7 +501,10 @@ export default function App() {
   const movements: import("./lib/finance").FinanceRow[] = [
     ...records,
     ...data.transactions.filter(
-      (t) => t.occurred_on > day && t.occurred_on.startsWith(selectedPeriod),
+      (t) =>
+        !readReceivable(t) &&
+        t.occurred_on > day &&
+        t.occurred_on.startsWith(selectedPeriod),
     ),
   ].sort((a, b) => b.occurred_on.localeCompare(a.occurred_on));
   const schedules = data.events.filter((e) => readNotes(e.notes).months);
@@ -997,6 +1013,46 @@ export default function App() {
     return true;
   }
 
+  async function changePending(
+    item: Transaction,
+    values: Record<string, unknown> | null,
+  ) {
+    if (!supabase || !session || busy || !readReceivable(item)) return false;
+    setBusy(true);
+    try {
+      const table = supabase.from("transactions");
+      const change = values ? table.update(values) : table.delete();
+      const query = change
+        .eq("id", item.id)
+        .eq("owner_id", session.user.id)
+        .eq("category", item.category)
+        .eq("description", item.description)
+        .eq("amount", item.amount)
+        .eq("currency", item.currency)
+        .eq("occurred_on", item.occurred_on);
+      const { data: updated, error } = await (
+        item.client_id
+          ? query.eq("client_id", item.client_id)
+          : query.is("client_id", null)
+      )
+        .select("id")
+        .maybeSingle();
+      if (error) {
+        setToast(`No se pudo actualizar el pendiente: ${error.message}`);
+        return false;
+      }
+      await loadData();
+      setEditor(null);
+      if (!updated) {
+        setToast("El pendiente ya cambió. Se actualizó la lista.");
+        return false;
+      }
+      return true;
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function deleteReceiptYear(
     year: number,
     items: Transaction[],
@@ -1249,6 +1305,46 @@ export default function App() {
       setToast(
         "Pago registrado en Finanzas y próximo vencimiento actualizado.",
       );
+    } else if (editor.kind === "receivable") {
+      const item = editor.item as Transaction | undefined;
+      const client = getClient(data, clientId);
+      const debtor = fromForm(form, "debtor") || client?.company_name;
+      const amount = Number(fromForm(form, "amount"));
+      const due = fromForm(form, "due_on");
+      if (!debtor || !due || !Number.isFinite(amount) || amount <= 0) {
+        setToast("Completa el nombre, el monto y la fecha acordada.");
+        return;
+      }
+      const values = {
+        kind: "income",
+        category: pendingCategory,
+        description: encodeReceivable({
+          type:
+            fromForm(form, "receivable_type") === "client" ? "client" : "loan",
+          debtor,
+          concept: fromForm(form, "concept"),
+        }),
+        client_id: client?.id ?? null,
+        amount,
+        currency: fromForm(form, "currency"),
+        occurred_on: due,
+      };
+      if (item) {
+        if (await changePending(item, values))
+          setToast("Pendiente actualizado");
+      } else await save("transactions", values);
+    } else if (editor.kind === "collectReceivable") {
+      const item = editor.item as Transaction;
+      const details = readReceivable(item);
+      const date = fromForm(form, "received_on");
+      if (!details || !date || date > today()) {
+        setToast("Indica la fecha real en que recibiste el pago.");
+        return;
+      }
+      if (await changePending(item, settlement(details, date))) {
+        setPeriod(date.slice(0, 7));
+        setToast("Pago registrado como ingreso");
+      }
     } else if (editor.kind === "clientReceipt") {
       const previous = editor.item as Transaction | undefined;
       const date = fromForm(form, "occurred_on");
@@ -1543,7 +1639,21 @@ export default function App() {
   }
 
   async function deleteEditorItem() {
-    if (!editor || editor.kind === "paid" || !editor.item?.id) return;
+    if (
+      !editor ||
+      editor.kind === "paid" ||
+      editor.kind === "collectReceivable" ||
+      !editor.item?.id
+    )
+      return;
+    if (editor.kind === "receivable") {
+      if (
+        window.confirm("¿Quitar este pendiente a cobrar?") &&
+        (await changePending(editor.item as Transaction, null))
+      )
+        setToast("Pendiente eliminado");
+      return;
+    }
     const tables = {
       client: "clients",
       renewal: "renewals",
@@ -2735,6 +2845,16 @@ export default function App() {
                     );
                   })}
               </div>
+              <Receivables
+                transactions={data.transactions}
+                day={day}
+                busy={busy}
+                onAdd={() => setEditor({ kind: "receivable" })}
+                onEdit={(item) => setEditor({ kind: "receivable", item })}
+                onCollect={(item) =>
+                  setEditor({ kind: "collectReceivable", item })
+                }
+              />
               {!!schedules.length && (
                 <details className="panel scheduled">
                   <summary>Pagos recurrentes ({schedules.length})</summary>
@@ -3032,7 +3152,9 @@ export default function App() {
             <div className="modal-header">
               <div>
                 <span className="eyebrow">
-                  {editor.item?.id && editor.kind !== "paid"
+                  {editor.item?.id &&
+                  editor.kind !== "paid" &&
+                  editor.kind !== "collectReceivable"
                     ? "EDITAR REGISTRO"
                     : "NUEVO REGISTRO"}
                 </span>
@@ -3050,6 +3172,8 @@ export default function App() {
 
                       annualBilling: "Editar cobro de servicio",
                       clientReceipt: "Cobro de cliente",
+                      receivable: "Pendiente a cobrar",
+                      collectReceivable: "Confirmar pago recibido",
                     }[editor.kind]
                   }
                 </h2>
@@ -3131,6 +3255,15 @@ export default function App() {
                   payments={data.renewalPayments}
                 />
               )}
+              {editor.kind === "receivable" && (
+                <ReceivableFields
+                  item={editor.item as Transaction | undefined}
+                  clients={data.clients}
+                />
+              )}
+              {editor.kind === "collectReceivable" && (
+                <CollectionFields item={editor.item as Transaction} />
+              )}
               {editor.kind === "credential" && (
                 <CredentialFields
                   item={editor.item as Credential | undefined}
@@ -3191,7 +3324,11 @@ export default function App() {
                   Cancelar
                 </button>
                 <button className="button primary" disabled={busy}>
-                  {busy ? "Guardando…" : "Guardar"}
+                  {busy
+                    ? "Guardando…"
+                    : editor.kind === "collectReceivable"
+                      ? "Registrar ingreso"
+                      : "Guardar"}
                 </button>
               </div>
             </form>

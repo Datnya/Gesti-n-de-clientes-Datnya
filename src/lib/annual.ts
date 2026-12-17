@@ -1,20 +1,37 @@
-import type { AnnualBilling, AnnualCostBreakdown, Currency, Renewal, RenewalPayment } from "./types";
+import type {
+  AnnualBilling,
+  AnnualCostBreakdown,
+  Currency,
+  Renewal,
+  RenewalPayment,
+} from "./types";
 
 export const billingServices = ["hosting", "domain", "support"] as const;
 export type BillingService = (typeof billingServices)[number];
 
 export function itemizedCharge(billing: AnnualBilling | undefined) {
-  return Boolean(billing && billingServices.some((service) =>
-    billing[`quoted_${service}`] !== null && billing[`quoted_${service}`] !== undefined ||
-    billing[`charged_${service}`] !== null && billing[`charged_${service}`] !== undefined,
-  ));
+  return Boolean(
+    billing &&
+    billingServices.some(
+      (service) =>
+        (billing[`quoted_${service}`] !== null &&
+          billing[`quoted_${service}`] !== undefined) ||
+        (billing[`charged_${service}`] !== null &&
+          billing[`charged_${service}`] !== undefined),
+    ),
+  );
 }
 
-export function chargeTotal(billing: AnnualBilling | undefined, mode: "quoted" | "charged") {
+export function chargeTotal(
+  billing: AnnualBilling | undefined,
+  mode: "quoted" | "charged",
+) {
   if (!billing) return null;
   if (billing.cost_breakdown?.version === 2) return billing[`${mode}_total`];
   if (!itemizedCharge(billing)) return billing[`${mode}_total`];
-  const amounts = billingServices.map((service) => billing[`${mode}_${service}`]);
+  const amounts = billingServices.map(
+    (service) => billing[`${mode}_${service}`],
+  );
   return amounts.every((amount) => amount === null || amount === undefined)
     ? null
     : amounts.reduce<number>((total, amount) => total + Number(amount ?? 0), 0);
@@ -34,12 +51,19 @@ export function calculateSupport(
     if (!cost) continue;
     const original = mode === "quoted" ? cost.estimated : cost.paid;
     if (original === null) return { status: "missing_cost" as const, service };
-    const equivalent = mode === "quoted" ? cost.estimated_client_currency : cost.paid_client_currency;
+    const equivalent =
+      mode === "quoted"
+        ? cost.estimated_client_currency
+        : cost.paid_client_currency;
     if (cost.currency !== clientCurrency && equivalent === null)
       return { status: "missing_equivalent" as const, service };
-    providerTotal += cost.currency === clientCurrency ? original : Number(equivalent);
+    providerTotal +=
+      cost.currency === clientCurrency ? original : Number(equivalent);
   }
-  return { status: "ready" as const, amount: Math.round((total - providerTotal) * 100) / 100 };
+  return {
+    status: "ready" as const,
+    amount: Math.round((total - providerTotal) * 100) / 100,
+  };
 }
 
 export const paymentYear = (payment: RenewalPayment) =>
@@ -50,25 +74,67 @@ export function annualYears(
   payments: RenewalPayment[],
   billing: AnnualBilling[],
 ) {
-  const years = new Set<number>(billing.map((item) => item.billing_year));
-  payments.forEach((payment) => years.add(paymentYear(payment)));
-  for (const renewal of renewals) {
-    const dueYear = Number(renewal.due_date.slice(0, 4));
-    const firstYear = renewal.first_purchased_on
-      ? Number(renewal.first_purchased_on.slice(0, 4))
-      : Math.min(
-          dueYear,
-          ...payments
-            .filter((payment) => payment.renewal_id === renewal.id)
-            .map(paymentYear),
-        );
-    years.add(firstYear);
-    years.add(dueYear);
-    if (renewal.billing_months === 12 && dueYear - firstYear < 30) {
-      for (let year = firstYear + 1; year < dueYear; year++) years.add(year);
-    }
+  const years = new Set<number>();
+  for (const item of billing) {
+    if (
+      chargeTotal(item, "charged") != null ||
+      item.cost_breakdown?.hosting?.paid != null ||
+      item.cost_breakdown?.domain?.paid != null
+    )
+      years.add(item.billing_year);
   }
-  return [...years].filter((year) => year >= 2000 && year <= 2100).sort((a, b) => b - a);
+  payments.forEach((p) => years.add(paymentYear(p)));
+  const current = new Date().getFullYear();
+  for (const r of renewals) {
+    const first = Number(r.first_purchased_on?.slice(0, 4));
+    if (first && first <= current) years.add(first);
+  }
+  return [...years].filter((y) => y >= 2000 && y <= 2100).sort((a, b) => b - a);
+}
+
+export function serviceCosts(
+  r: Renewal,
+  history: RenewalPayment[],
+  billing: AnnualBilling[],
+  services: Renewal[],
+) {
+  if (r.kind !== "hosting" && r.kind !== "domain") return null;
+  const kind = r.kind;
+  const payments = history
+    .filter((p) => p.renewal_id === r.id)
+    .sort(
+      (a, b) =>
+        paymentYear(a) - paymentYear(b) || a.paid_on.localeCompare(b.paid_on),
+    );
+  const bills =
+    services.filter((s) => s.kind === kind).length === 1
+      ? billing
+          .filter(
+            (b) =>
+              b.client_id === r.client_id &&
+              b.cost_breakdown?.[kind]?.paid != null,
+          )
+          .sort((a, b) => a.billing_year - b.billing_year)
+      : [];
+  const firstYear = r.first_purchased_on
+    ? Number(r.first_purchased_on.slice(0, 4))
+    : Math.min(
+        bills[0]?.billing_year ?? Infinity,
+        payments[0] ? paymentYear(payments[0]) : Infinity,
+      );
+  const first = payments.find((p) => paymentYear(p) === firstYear);
+  const annualCost = bills.find((b) => b.billing_year === firstYear)
+    ?.cost_breakdown?.[kind];
+  const initial = first
+    ? { amount: Number(first.provider_cost), currency: first.currency }
+    : annualCost?.paid != null
+      ? { amount: Number(annualCost.paid), currency: annualCost.currency }
+      : null;
+  const renewal =
+    r.provider_cost != null
+      ? { amount: Number(r.provider_cost), currency: r.currency }
+      : null;
+  return { initial, renewal };
 }
 
 export function annualBreakdown(
@@ -77,25 +143,49 @@ export function annualBreakdown(
   payments: RenewalPayment[],
 ) {
   const costs = renewals
-    .filter((renewal) => renewal.kind === "hosting" || renewal.kind === "domain")
+    .filter(
+      (renewal) => renewal.kind === "hosting" || renewal.kind === "domain",
+    )
     .map((renewal) => {
       const history = payments.filter(
-        (payment) => payment.renewal_id === renewal.id && paymentYear(payment) === year,
+        (payment) =>
+          payment.renewal_id === renewal.id && paymentYear(payment) === year,
       );
       const dueThisYear = Number(renewal.due_date.slice(0, 4)) === year;
       const firstYear = renewal.first_purchased_on
         ? Number(renewal.first_purchased_on.slice(0, 4))
         : year;
-      const active = history.length > 0 || dueThisYear ||
-        (renewal.billing_months === 12 && renewal.first_purchased_on !== null &&
-          firstYear <= year && year <= Number(renewal.due_date.slice(0, 4)));
-      const sameCurrency = history.every((payment) => payment.currency === history[0]?.currency);
-      const estimatedCost = dueThisYear ? renewal.provider_cost
-        : history.length && sameCurrency && history.every((payment) => payment.quoted_provider_cost !== null)
-          ? history.reduce((sum, payment) => sum + Number(payment.quoted_provider_cost), 0)
+      const active =
+        history.length > 0 ||
+        dueThisYear ||
+        (renewal.billing_months === 12 &&
+          renewal.first_purchased_on !== null &&
+          firstYear <= year &&
+          year <= Number(renewal.due_date.slice(0, 4)));
+      const sameCurrency = history.every(
+        (payment) => payment.currency === history[0]?.currency,
+      );
+      const estimatedCost = dueThisYear
+        ? renewal.provider_cost
+        : history.length &&
+            sameCurrency &&
+            history.every((payment) => payment.quoted_provider_cost !== null)
+          ? history.reduce(
+              (sum, payment) => sum + Number(payment.quoted_provider_cost),
+              0,
+            )
           : null;
-      const estimatedCurrency = dueThisYear ? renewal.currency : (history[0]?.currency ?? renewal.currency);
-      return { renewal, history, dueThisYear, active, estimatedCost, estimatedCurrency };
+      const estimatedCurrency = dueThisYear
+        ? renewal.currency
+        : (history[0]?.currency ?? renewal.currency);
+      return {
+        renewal,
+        history,
+        dueThisYear,
+        active,
+        estimatedCost,
+        estimatedCurrency,
+      };
     })
     .filter((item) => item.active);
 

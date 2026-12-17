@@ -22,7 +22,7 @@ test("mantiene separados los pagos reales del primer año y la estimación del s
   const second = annualBreakdown(2026, services, payments);
   assert.deepEqual(first.costs.map((item) => item.history[0].provider_cost), [120, 30]);
   assert.deepEqual(second.costs.map((item) => item.estimatedCost), [280, 65]);
-  assert.deepEqual(annualYears(services, payments, []), [2026, 2025]);
+  assert.deepEqual(annualYears(services, payments, []), [2025]);
 });
 
 test("calcula soporte automáticamente a partir del total y los costos reales del proveedor", () => {
@@ -46,7 +46,7 @@ test("admite solo soporte, solo hosting o hosting con soporte", () => {
   assert.equal(calculateSupport(230, { version: 2, hosting: null, domain: null, support: true }, "PEN", "charged").amount, 230);
   assert.equal(calculateSupport(230, { version: 2, hosting, domain: null, support: true }, "PEN", "charged").amount, 180);
   assert.equal(calculateSupport(230, { version: 2, hosting, domain: null, support: false }, "PEN", "charged").status, "excluded");
-  assert.deepEqual(annualYears([service("support", "support", "2026-11-10", "2025-11-10", 0)], [], []), [2026, 2025]);
+  assert.deepEqual(annualYears([service("support", "support", "2026-11-10", "2025-11-10", 0)], [], []), [2025]);
 });
 
 test("para USD y PEN usa el equivalente ingresado y no mezcla las monedas", () => {

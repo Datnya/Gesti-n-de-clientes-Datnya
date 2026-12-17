@@ -36,7 +36,6 @@
 .goal-row,
 .work-back,
 .progress-line,
-.plan-line,
 .active-filter,
 .goal-name small {
   display: flex;
@@ -100,8 +99,7 @@
 .reminder-list > button:hover {
   color: #ffad65;
 }
-.day-heading,
-.plan-line {
+.day-heading {
   justify-content: space-between;
   flex-wrap: wrap;
 }
@@ -367,11 +365,7 @@
 .client-sheet .annual-ledger-head h4 {
   display: none;
 }
-.plan-line {
-  font-size: 13px;
-  margin: 12px 0;
-  overflow-wrap: anywhere;
-}
+
 .client-sheet .delete-link {
   margin-top: 26px;
 }
@@ -510,5 +504,73 @@
   }
   .client-sheet .info-row {
     grid-template-columns: 88px minmax(0, 1fr);
+  }
+}
+
+.price-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin: 14px 0;
+}
+.price-pair > div {
+  background: #191b1f;
+  border: 1px solid #35383d;
+  padding: 14px;
+  border-radius: 11px;
+  display: grid;
+  gap: 6px;
+}
+.price-pair span,
+.trust-form p {
+  font-size: 12px;
+  color: #bfc5cc;
+}
+.price-pair strong {
+  font-size: 17px;
+  font-weight: 600;
+  color: #f4f5f6;
+}
+.price-pair > div:last-child strong {
+  color: #ffb375;
+}
+.trust-form {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 16px;
+  padding: 16px;
+  border-radius: 12px;
+  background: #191b1f;
+  font-size: 13px;
+}
+.trust-form p {
+  margin: 0;
+}
+.trust-form button {
+  justify-self: start;
+}
+.credential-title strong {
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.credential-title .copy-all {
+  font-size: 12px;
+}
+.credential-item button:disabled {
+  opacity: 0.48;
+  cursor: default;
+}
+@media (max-width: 600px) {
+  .price-pair {
+    grid-template-columns: 1fr;
+  }
+  .credential-title {
+    flex-wrap: wrap;
+  }
+  .trust-form {
+    padding: 12px;
+  }
+  .trust-form .checkbox-field {
+    align-items: flex-start;
   }
 }

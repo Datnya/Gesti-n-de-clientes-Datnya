@@ -1,3 +1,6 @@
+import { trustDevice, restoreDevice, forgetDevice } from "./lib/device";
+import { serviceCosts } from "./lib/annual";
+import { credentialText, credentialHtml } from "./lib/credentials";
 import { DayList } from "./components/DayList";
 import {
   readNotes,
@@ -97,7 +100,6 @@ type Editor = {
     | "credential"
     | "transaction"
     | "event"
-    | "vault"
     | "paid"
     | "pastPayment"
     | "annualBilling";
@@ -503,6 +505,39 @@ export default function App() {
   const [recoverySent, setRecoverySent] = useState(false);
   const [vaultVerifier, setVaultVerifier] = useState<string | null>(null);
   const [passphrase, setPassphrase] = useState("");
+  const [remembered, setRemembered] = useState(false);
+  const owner = session?.user.id;
+  useEffect(() => {
+    let live = true;
+
+    if (owner && vaultVerifier) {
+      restoreDevice(owner, vaultVerifier)
+        .then((value) => {
+          if (live && value) {
+            setPassphrase(value);
+            setRemembered(true);
+          }
+        })
+        .catch(() => {
+          /* Allow manual setup if device storage was cleared. */
+        });
+    }
+    return () => {
+      live = false;
+    };
+  }, [owner, vaultVerifier]);
+  async function removeTrust() {
+    if (!owner) return;
+    try {
+      await forgetDevice(owner);
+      setRemembered(false);
+      setPassphrase("");
+      setRevealed({});
+      setToast("Se eliminó el acceso rápido en este navegador.");
+    } catch {
+      setToast("No se pudo eliminar el acceso rápido.");
+    }
+  }
   const [revealed, setRevealed] = useState<Record<string, string>>({});
   const [avatar, setAvatar] = useState<string | null>(null);
   const [profileOpen, setProfileOpen] = useState(false);
@@ -520,6 +555,8 @@ export default function App() {
         if (event === "PASSWORD_RECOVERY") setSettingPassword(true);
         if (!nextSession) {
           setData(emptyData);
+          setVaultVerifier(null);
+          setRemembered(false);
           setPassphrase("");
           setRevealed({});
           setAvatar(null);
@@ -664,28 +701,44 @@ export default function App() {
     }
   }
 
-  async function copyPassword(credential: Credential) {
-    if (!configured) {
-      await copyText("clave-de-ejemplo", "Contraseña de ejemplo");
+  async function copyCredential(credential: Credential, all = false) {
+    let password = "";
+    if (!configured) password = "clave-de-ejemplo";
+    else if (credential.encrypted_password) {
+      if (!passphrase) {
+        setToast("Configura el acceso rápido en esta ficha.");
+        return;
+      }
+      try {
+        password = await decryptSecret(
+          credential.encrypted_password,
+          passphrase,
+        );
+      } catch {
+        setToast("No se pudo leer la contraseña. No se copió el acceso.");
+        return;
+      }
+    }
+    if (!all) {
+      if (password) await copyText(password, "Contraseña");
       return;
     }
-    if (!credential.encrypted_password) {
-      setToast("No hay una contraseña guardada.");
-      return;
-    }
-    if (!passphrase) {
-      setEditor({ kind: "vault" });
-      setToast("Desbloquea los accesos para copiar la contraseña.");
+    const text = credentialText(credential, password);
+    if (!text) {
+      setToast("No hay datos para copiar.");
       return;
     }
     try {
-      const password = await decryptSecret(
-        credential.encrypted_password,
-        passphrase,
-      );
-      await copyText(password, "Contraseña");
+      const html = credentialHtml(credential, password);
+      await navigator.clipboard.write([
+        new ClipboardItem({
+          "text/plain": new Blob([text], { type: "text/plain" }),
+          "text/html": new Blob([html], { type: "text/html" }),
+        }),
+      ]);
+      setToast("Acceso completo copiado");
     } catch {
-      setToast("No se pudo copiar la contraseña. Revisa la clave maestra.");
+      await copyText(text, "Acceso completo");
     }
   }
 
@@ -907,12 +960,20 @@ export default function App() {
       setToast("Conecta Supabase para usar los accesos.");
       return;
     }
-    const entered = rawFromForm(event.currentTarget, "passphrase");
+    const form = event.currentTarget;
+    const entered = rawFromForm(form, "passphrase");
+    const remember = fromForm(form, "remember") === "on";
+    if (!vaultVerifier && entered !== rawFromForm(form, "confirm")) {
+      setToast("Las claves no coinciden.");
+      return;
+    }
     if (entered.length < 12) {
       setToast("Usa una clave maestra de al menos 12 caracteres.");
       return;
     }
+    setBusy(true);
     try {
+      let current = vaultVerifier;
       if (vaultVerifier) {
         if ((await decryptSecret(vaultVerifier, entered)) !== "gestor-vault-v1")
           throw new Error("Clave incorrecta");
@@ -922,13 +983,32 @@ export default function App() {
           .from("vault_settings")
           .insert({ owner_id: session.user.id, verifier });
         if (error) throw error;
+        current = verifier;
         setVaultVerifier(verifier);
       }
+      if (!current) throw new Error();
+      if (remember) {
+        try {
+          await trustDevice(session.user.id, current, entered);
+          setRemembered(true);
+        } catch {
+          setPassphrase(entered);
+          setToast(
+            "Solo se habilitó esta sesión. El navegador no permite recordar el dispositivo.",
+          );
+          return;
+        }
+      }
       setPassphrase(entered);
-      setEditor(null);
-      setToast("Accesos desbloqueados");
+      setToast(
+        remember
+          ? "Acceso rápido activado en este navegador"
+          : "Accesos disponibles durante esta sesión",
+      );
     } catch {
-      setToast("La clave maestra es incorrecta o no se pudo configurar.");
+      setToast("Revisa tu clave maestra e inténtalo de nuevo.");
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -948,10 +1028,7 @@ export default function App() {
       }));
       return;
     }
-    if (!passphrase) {
-      setEditor({ kind: "vault" });
-      return;
-    }
+    if (!passphrase) return;
     if (!credential.encrypted_password) {
       setToast("No hay una contraseña guardada.");
       return;
@@ -962,25 +1039,14 @@ export default function App() {
         passphrase,
       );
       setRevealed((current) => ({ ...current, [credential.id]: plaintext }));
-      window.setTimeout(
-        () =>
-          setRevealed((current) => {
-            const next = { ...current };
-            delete next[credential.id];
-            return next;
-          }),
-        20_000,
-      );
     } catch {
-      setPassphrase("");
-      setToast("No se pudo abrir esta contraseña. Comprueba la clave maestra.");
-      setEditor({ kind: "vault" });
+      setToast("No se pudo leer esta contraseña.");
     }
   }
 
   async function submitEditor(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!editor || editor.kind === "vault") return;
+    if (!editor) return;
     const form = event.currentTarget;
     const id = editor.item?.id;
     const clientId = fromForm(form, "client_id");
@@ -1175,14 +1241,17 @@ export default function App() {
     } else if (editor.kind === "credential") {
       const loginUrl = fromForm(form, "login_url");
       if (!isUrl(loginUrl)) {
-        setToast("El enlace de acceso debe comenzar con https://");
+        setToast(
+          "El enlace de acceso debe comenzar con www., http:// o https://",
+        );
         return;
       }
       const password = rawFromForm(form, "password");
       if (password && !passphrase) {
-        setToast("Desbloquea los accesos antes de guardar una contraseña.");
+        setToast("Configura primero el acceso rápido en la ficha del cliente.");
         return;
       }
+      setRevealed({});
       const encrypted = password
         ? await encryptSecret(password, passphrase)
         : ((editor.item as Credential | undefined)?.encrypted_password ?? null);
@@ -1203,6 +1272,7 @@ export default function App() {
           encrypted_password: encrypted,
           notes: optional(fromForm(form, "notes")),
         },
+
         id,
       );
     } else if (editor.kind === "transaction") {
@@ -1269,7 +1339,6 @@ export default function App() {
   async function deleteEditorItem() {
     if (
       !editor ||
-      editor.kind === "vault" ||
       editor.kind === "paid" ||
       editor.kind === "pastPayment" ||
       !editor.item?.id
@@ -1304,7 +1373,7 @@ export default function App() {
     setQuery("");
     setOnlyActive(false);
     setShowAlerts(false);
-    setPassphrase("");
+
     setRevealed({});
     if (next === "calendar") selectDate(today());
     if (next === "finances") setYear(new Date().getFullYear());
@@ -1693,7 +1762,6 @@ export default function App() {
                     if (selectedClient) {
                       setSelectedClientId(null);
                       setRevealed({});
-                      setPassphrase("");
                     } else openView("clients");
                   }}
                 >
@@ -1923,6 +1991,14 @@ export default function App() {
                             const history = data.renewalPayments.filter(
                               (payment) => payment.renewal_id === renewal.id,
                             );
+                            const costs = serviceCosts(
+                              renewal,
+                              history,
+                              data.annualBilling.filter(
+                                (b) => b.client_id === renewal.client_id,
+                              ),
+                              selectedRenewals,
+                            );
                             return (
                               <div className="service-card" key={renewal.id}>
                                 <div className="detail-item">
@@ -1962,6 +2038,44 @@ export default function App() {
                                     </strong>
                                   </span>
                                 </div>
+                                {costs && (
+                                  <div className="price-pair">
+                                    <div>
+                                      <span>
+                                        {!renewal.first_purchased_on
+                                          ? "Primer registro"
+                                          : renewal.billing_months === 12
+                                            ? "Primer año"
+                                            : "Primer periodo"}{" "}
+                                        · pagado
+                                      </span>
+                                      <strong>
+                                        {costs.initial
+                                          ? money(
+                                              costs.initial.amount,
+                                              costs.initial.currency,
+                                            )
+                                          : "Sin registrar"}
+                                      </strong>
+                                    </div>
+                                    <div>
+                                      <span>
+                                        {renewal.billing_months === 12
+                                          ? "Desde el segundo año"
+                                          : "Próximo periodo"}{" "}
+                                        · estimado
+                                      </span>
+                                      <strong>
+                                        {costs.renewal
+                                          ? money(
+                                              costs.renewal.amount,
+                                              costs.renewal.currency,
+                                            )
+                                          : "Sin registrar"}
+                                      </strong>
+                                    </div>
+                                  </div>
+                                )}
                                 {renewal.notes && (
                                   <p className="service-note">
                                     <strong>Observaciones:</strong>{" "}
@@ -2074,65 +2188,71 @@ export default function App() {
                         }
                       />
                     </details>
-                    <details>
-                      <summary>Plan de hosting</summary>
-                      {selectedRenewals
-                        .filter((r) => r.kind === "hosting")
-                        .map((r) => (
-                          <div className="plan-line" key={r.id}>
-                            <div>
-                              <strong>{r.label}</strong>
-                              <p>
-                                {r.billing_months} meses ·{" "}
-                                {r.provider_cost == null
-                                  ? "Costo sin registrar"
-                                  : money(r.provider_cost, r.currency)}
-                              </p>
-                              {r.notes}
-                            </div>
-                            <button
-                              className="icon-button"
-                              title="Editar plan"
-                              onClick={() =>
-                                setEditor({ kind: "renewal", item: r })
-                              }
-                            >
-                              <Pencil size={16} />
-                            </button>
-                          </div>
-                        ))}
-                      <button
-                        className="small-add"
-                        onClick={() =>
-                          setEditor({
-                            kind: "renewal",
-                            clientId: selectedClient.id,
-                          })
-                        }
-                      >
-                        <Plus size={15} />
-                        Agregar plan
-                      </button>
-                    </details>
+
                     <details
                       onToggle={(e) => {
                         if (!e.currentTarget.open) {
-                          setPassphrase("");
                           setRevealed({});
                         }
                       }}
                     >
                       <summary>Accesos</summary>
-                      <div className="detail-section-head">
-                        {passphrase && (
+                      {configured && !passphrase && (
+                        <form className="trust-form" onSubmit={unlockVault}>
+                          <strong>
+                            {vaultVerifier
+                              ? "Acceso rápido en este navegador"
+                              : "Configura tu clave maestra"}
+                          </strong>
+                          <p>
+                            {vaultVerifier
+                              ? "Ingresa tu clave maestra una vez para ver y copiar las contraseñas guardadas."
+                              : "Elige una clave de al menos 12 caracteres y guárdala para configurar otros dispositivos."}
+                          </p>
+                          <Field
+                            name="passphrase"
+                            label="Clave maestra"
+                            type="password"
+                            autoComplete={
+                              vaultVerifier
+                                ? "current-password"
+                                : "new-password"
+                            }
+                            minLength={12}
+                            required
+                          />
+                          {!vaultVerifier && (
+                            <Field
+                              name="confirm"
+                              label="Repetir clave"
+                              type="password"
+                              autoComplete="new-password"
+                              required
+                            />
+                          )}
+                          <label className="checkbox-field">
+                            <input
+                              type="checkbox"
+                              name="remember"
+                              defaultChecked
+                            />
+                            Recordar en este navegador. Úsalo solo en tu
+                            dispositivo personal.
+                          </label>
                           <button
-                            className="small-add"
-                            onClick={() => {
-                              setPassphrase("");
-                              setRevealed({});
-                            }}
+                            className="button primary small"
+                            disabled={busy}
                           >
-                            Bloquear accesos
+                            {vaultVerifier
+                              ? "Activar acceso rápido"
+                              : "Guardar clave"}
+                          </button>
+                        </form>
+                      )}
+                      <div className="detail-section-head">
+                        {remembered && (
+                          <button className="small-add" onClick={removeTrust}>
+                            Olvidar este navegador
                           </button>
                         )}
                         <button
@@ -2166,17 +2286,20 @@ export default function App() {
                                 <LockKeyhole size={17} />
                                 <strong>{credential.service}</strong>
                                 <button
-                                  className="icon-button copy-button"
-                                  title="Copiar nombre del servicio"
-                                  aria-label="Copiar nombre del servicio"
-                                  onClick={() =>
-                                    void copyText(
-                                      credential.service,
-                                      "Servicio",
+                                  className="small-add copy-all"
+                                  disabled={
+                                    !!(
+                                      configured &&
+                                      credential.encrypted_password &&
+                                      !passphrase
                                     )
+                                  }
+                                  onClick={() =>
+                                    void copyCredential(credential, true)
                                   }
                                 >
                                   <Copy size={15} />
+                                  Copiar todo
                                 </button>
                                 <button
                                   className="icon-button"
@@ -2233,43 +2356,55 @@ export default function App() {
                                   </button>
                                 </div>
                               )}
-                              <div className="secret-row">
-                                <span>
-                                  Contraseña:{" "}
-                                  {revealed[credential.id] ? (
-                                    <code>{revealed[credential.id]}</code>
-                                  ) : (
-                                    "••••••••"
-                                  )}
-                                </span>
-                                <button
-                                  className="icon-button"
-                                  title={
-                                    revealed[credential.id]
-                                      ? "Ocultar"
-                                      : "Mostrar"
-                                  }
-                                  onClick={() => void reveal(credential)}
-                                >
-                                  {revealed[credential.id] ? (
-                                    <EyeOff size={16} />
-                                  ) : (
-                                    <Eye size={16} />
-                                  )}
-                                </button>
-                                <button
-                                  className="icon-button copy-button"
-                                  title="Copiar contraseña"
-                                  aria-label="Copiar contraseña"
-                                  onClick={() => void copyPassword(credential)}
-                                >
-                                  <Copy size={16} />
-                                </button>
-                              </div>
+                              {(!configured ||
+                                credential.encrypted_password) && (
+                                <div className="secret-row">
+                                  <span>
+                                    Contraseña:{" "}
+                                    {revealed[credential.id] ? (
+                                      <code>{revealed[credential.id]}</code>
+                                    ) : (
+                                      "••••••••"
+                                    )}
+                                  </span>
+                                  <button
+                                    className="icon-button"
+                                    title={
+                                      revealed[credential.id]
+                                        ? "Ocultar"
+                                        : "Mostrar"
+                                    }
+                                    disabled={configured && !passphrase}
+                                    aria-label={
+                                      revealed[credential.id]
+                                        ? "Ocultar contraseña"
+                                        : "Mostrar contraseña"
+                                    }
+                                    onClick={() => void reveal(credential)}
+                                  >
+                                    {revealed[credential.id] ? (
+                                      <EyeOff size={16} />
+                                    ) : (
+                                      <Eye size={16} />
+                                    )}
+                                  </button>
+                                  <button
+                                    className="icon-button copy-button"
+                                    title="Copiar contraseña"
+                                    aria-label="Copiar contraseña"
+                                    disabled={configured && !passphrase}
+                                    onClick={() =>
+                                      void copyCredential(credential)
+                                    }
+                                  >
+                                    <Copy size={16} />
+                                  </button>
+                                </div>
+                              )}
                               {credential.login_url && (
                                 <div className="credential-field credential-link">
                                   <a
-                                    href={credential.login_url}
+                                    href={hrefFor(credential.login_url)}
                                     target="_blank"
                                     rel="noreferrer"
                                   >
@@ -2670,20 +2805,18 @@ export default function App() {
                     : "NUEVO REGISTRO"}
                 </span>
                 <h2>
-                  {editor.kind === "vault"
-                    ? vaultVerifier
-                      ? "Desbloquear accesos"
-                      : "Crear clave maestra"
-                    : {
-                        client: "Cliente",
-                        renewal: "Vencimiento",
-                        credential: "Acceso",
-                        transaction: "Movimiento",
-                        event: "Objetivo",
-                        paid: "Registrar pago",
-                        pastPayment: "Pago anterior",
-                        annualBilling: "Balance anual",
-                      }[editor.kind]}
+                  {
+                    {
+                      client: "Cliente",
+                      renewal: "Vencimiento",
+                      credential: "Acceso",
+                      transaction: "Movimiento",
+                      event: "Objetivo",
+                      paid: "Registrar pago",
+                      pastPayment: "Pago anterior",
+                      annualBilling: "Balance anual",
+                    }[editor.kind]
+                  }
                 </h2>
               </div>
               <button
@@ -2694,118 +2827,87 @@ export default function App() {
                 <X size={20} />
               </button>
             </div>
-            {editor.kind === "vault" ? (
-              <form onSubmit={unlockVault} className="modal-form">
-                <p className="form-hint">
-                  {vaultVerifier
-                    ? "Ingresa tu clave maestra para ver o guardar contraseñas."
-                    : "Crea una clave maestra de al menos 12 caracteres. Guárdala en un lugar seguro: no podemos recuperarla."}
-                </p>
-                <Field
-                  label="Clave maestra"
-                  name="passphrase"
-                  type="password"
-                  required
-                  minLength={12}
-                  autoComplete="off"
+
+            <form onSubmit={submitEditor} className="modal-form">
+              {editor.kind === "client" && (
+                <ClientFields item={editor.item as Client | undefined} />
+              )}
+              {editor.kind === "renewal" && (
+                <RenewalFields
+                  item={editor.item as Renewal | undefined}
+                  clients={data.clients}
+                  clientId={editor.clientId}
                 />
-                <div className="modal-actions">
-                  <button
-                    type="button"
-                    className="button subtle"
-                    onClick={() => setEditor(null)}
-                  >
-                    Cancelar
-                  </button>
-                  <button className="button primary">
-                    {vaultVerifier ? "Desbloquear" : "Crear clave maestra"}
-                  </button>
-                </div>
-              </form>
-            ) : (
-              <form onSubmit={submitEditor} className="modal-form">
-                {editor.kind === "client" && (
-                  <ClientFields item={editor.item as Client | undefined} />
-                )}
-                {editor.kind === "renewal" && (
-                  <RenewalFields
-                    item={editor.item as Renewal | undefined}
-                    clients={data.clients}
-                    clientId={editor.clientId}
-                  />
-                )}
-                {editor.kind === "paid" && (
-                  <PaymentFields
-                    renewal={editor.item as Renewal}
-                    historical={false}
-                  />
-                )}
-                {editor.kind === "pastPayment" && (
-                  <PaymentFields
-                    renewal={data.renewals.find(
-                      (r) => r.id === editor.renewalId,
-                    )!}
-                    historical
-                  />
-                )}
-                {editor.kind === "annualBilling" && (
-                  <AnnualBillingFields
-                    item={editor.item as AnnualBilling | undefined}
-                    year={editor.billingYear ?? new Date().getFullYear()}
-                    renewals={data.renewals.filter(
-                      (renewal) =>
-                        renewal.client_id ===
-                        (editor.clientId ??
-                          (editor.item as AnnualBilling | undefined)
-                            ?.client_id),
-                    )}
-                    payments={data.renewalPayments}
-                  />
-                )}
-                {editor.kind === "credential" && (
-                  <CredentialFields
-                    item={editor.item as Credential | undefined}
-                    clients={data.clients}
-                    clientId={editor.clientId}
-                    vaultOpen={Boolean(passphrase)}
-                    onUnlock={() => setEditor({ kind: "vault" })}
-                  />
-                )}
-                {editor.kind === "transaction" && (
-                  <TransactionFields
-                    item={editor.item as Transaction | undefined}
-                    clients={data.clients}
-                  />
-                )}
-                {editor.kind === "event" && (
-                  <EventFields
-                    item={editor.item as CalendarEvent | undefined}
-                    clients={data.clients}
-                  />
-                )}
-                <div className="modal-actions">
-                  {editor.item?.id && editor.kind !== "paid" && (
-                    <button
-                      type="button"
-                      className="delete-link modal-delete"
-                      onClick={() => void deleteEditorItem()}
-                    >
-                      <Trash2 size={15} /> Eliminar
-                    </button>
+              )}
+              {editor.kind === "paid" && (
+                <PaymentFields
+                  renewal={editor.item as Renewal}
+                  historical={false}
+                />
+              )}
+              {editor.kind === "pastPayment" && (
+                <PaymentFields
+                  renewal={data.renewals.find(
+                    (r) => r.id === editor.renewalId,
+                  )!}
+                  historical
+                />
+              )}
+              {editor.kind === "annualBilling" && (
+                <AnnualBillingFields
+                  item={editor.item as AnnualBilling | undefined}
+                  year={editor.billingYear ?? new Date().getFullYear()}
+                  renewals={data.renewals.filter(
+                    (renewal) =>
+                      renewal.client_id ===
+                      (editor.clientId ??
+                        (editor.item as AnnualBilling | undefined)?.client_id),
                   )}
+                  payments={data.renewalPayments}
+                />
+              )}
+              {editor.kind === "credential" && (
+                <CredentialFields
+                  item={editor.item as Credential | undefined}
+                  clients={data.clients}
+                  clientId={editor.clientId}
+                  vaultOpen={Boolean(passphrase)}
+                />
+              )}
+              {editor.kind === "transaction" && (
+                <TransactionFields
+                  item={editor.item as Transaction | undefined}
+                  clients={data.clients}
+                />
+              )}
+              {editor.kind === "event" && (
+                <EventFields
+                  item={editor.item as CalendarEvent | undefined}
+                  clients={data.clients}
+                />
+              )}
+              <div className="modal-actions">
+                {editor.item?.id && editor.kind !== "paid" && (
                   <button
                     type="button"
-                    className="button subtle"
-                    onClick={() => setEditor(null)}
+                    className="delete-link modal-delete"
+                    onClick={() => void deleteEditorItem()}
                   >
-                    Cancelar
+                    <Trash2 size={15} /> Eliminar
                   </button>
-                  <button className="button primary" disabled={busy}>
-                    {busy ? "Guardando…" : "Guardar"}
-                  </button>
-                </div>
-              </form>
-            )}
+                )}
+                <button
+                  type="button"
+                  className="button subtle"
+                  onClick={() => setEditor(null)}
+                >
+                  Cancelar
+                </button>
+                <button className="button primary" disabled={busy}>
+                  {busy ? "Guardando…" : "Guardar"}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}
@@ -2868,6 +2970,7 @@ function Info({
 }
 
 type FieldProps = {
+  disabled?: boolean;
   label: string;
   name: string;
   defaultValue?: string | number | null;
@@ -2881,6 +2984,7 @@ type FieldProps = {
   autoComplete?: string;
 };
 function Field({
+  disabled,
   label,
   name,
   defaultValue,
@@ -2902,6 +3006,7 @@ function Field({
       <input
         name={name}
         type={type}
+        disabled={disabled}
         defaultValue={defaultValue ?? ""}
         placeholder={placeholder}
         required={required}
@@ -3119,7 +3224,7 @@ function RenewalFields({
           defaultValue={item?.first_purchased_on}
         />
         <Field
-          label="Costo estimado del próximo periodo"
+          label="Costo estimado de renovación"
           name="provider_cost"
           type="number"
           defaultValue={item?.provider_cost}
@@ -3214,6 +3319,7 @@ function PaymentFields({
             label="Costo estimado para la próxima renovación"
             name="next_provider_cost"
             type="number"
+            defaultValue={renewal.provider_cost}
             min={0}
             step="0.01"
           />
@@ -3537,13 +3643,11 @@ function CredentialFields({
   clients,
   clientId,
   vaultOpen,
-  onUnlock,
 }: {
   item?: Credential;
   clients: Client[];
   clientId?: string;
   vaultOpen: boolean;
-  onUnlock: () => void;
 }) {
   const knownService = credentialServices.find(
     (service) => service.toLowerCase() === item?.service.trim().toLowerCase(),
@@ -3604,22 +3708,16 @@ function CredentialFields({
           label={item ? "Nueva contraseña (opcional)" : "Contraseña"}
           name="password"
           type="password"
+          disabled={!vaultOpen}
           autoComplete="new-password"
         />
       </div>
-      <div className="vault-hint">
-        <LockKeyhole size={17} />
-        <span>
-          {vaultOpen
-            ? "La contraseña se cifrará antes de enviarla a la base de datos."
-            : "Desbloquea los accesos para guardar una contraseña."}
-        </span>
-        {!vaultOpen && (
-          <button type="button" onClick={onUnlock}>
-            Desbloquear
-          </button>
-        )}
-      </div>
+      {!vaultOpen && (
+        <p className="form-hint">
+          Para guardar una contraseña, configura el acceso rápido en la sección
+          Accesos de esta ficha.
+        </p>
+      )}
       <Notes value={item?.notes} />
     </>
   );

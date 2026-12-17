@@ -1,3 +1,4 @@
+import { presetFor, readService } from "./services.ts";
 import type {
   AnnualBilling,
   AnnualCostBreakdown,
@@ -86,6 +87,8 @@ export function annualYears(
   payments.forEach((p) => years.add(paymentYear(p)));
   const current = new Date().getFullYear();
   for (const r of renewals) {
+    const paidOn = readService(r.notes).setup.receipt?.date;
+    if (paidOn) years.add(Number(paidOn.slice(0, 4)));
     const first = Number(r.first_purchased_on?.slice(0, 4));
     if (first && first <= current) years.add(first);
   }
@@ -127,16 +130,24 @@ export function serviceCosts(
     kind === "hosting" || kind === "domain"
       ? bills.find((b) => b.billing_year === firstYear)?.cost_breakdown?.[kind]
       : null;
+  const preset = presetFor(r);
+  const paid = readService(r.notes).setup.initialPaid;
   const initial = first
     ? { amount: Number(first.provider_cost), currency: first.currency }
     : annualCost?.paid != null
       ? { amount: Number(annualCost.paid), currency: annualCost.currency }
-      : null;
+      : preset.initial != null
+        ? { amount: preset.initial, currency: r.currency }
+        : null;
   const renewal =
-    r.provider_cost != null
-      ? { amount: Number(r.provider_cost), currency: r.currency }
+    preset.renewal != null
+      ? { amount: Number(preset.renewal), currency: r.currency }
       : null;
-  return { initial, renewal };
+  return {
+    initial,
+    renewal,
+    initialPaid: Boolean(first || annualCost?.paid != null || paid),
+  };
 }
 
 export function annualBreakdown(

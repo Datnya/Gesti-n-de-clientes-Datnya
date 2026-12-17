@@ -1,3 +1,12 @@
+import {
+  historicalReceipt,
+  running,
+  firstDue,
+  presetFor,
+  readService,
+  renewalSetup,
+  serviceNotes,
+} from "./lib/services";
 import { FinanceChart } from "./components/FinanceChart";
 import { financeRows, periodTotals, categories } from "./lib/finance";
 import type { PaymentRule } from "./lib/workspace";
@@ -109,6 +118,7 @@ type Editor = {
     Client | Renewal | Credential | Transaction | CalendarEvent | AnnualBilling;
   clientId?: string;
   schedule?: CalendarEvent;
+  historical?: boolean;
   billingYear?: number;
 } | null;
 
@@ -1113,6 +1123,23 @@ export default function App() {
         id,
       );
     } else if (editor.kind === "renewal") {
+      const setup = renewalSetup(new FormData(form));
+      const first = fromForm(form, "first_purchased_on");
+      const due = fromForm(form, "due_date");
+      if (first && due <= first) {
+        setToast("El vencimiento debe ser posterior a la primera compra.");
+        return;
+      }
+      if (setup.initialPaid && (!first || first > today())) {
+        setToast(
+          "Indica la fecha original de compra para guardar el pago al proveedor.",
+        );
+        return;
+      }
+      if (!fromForm(form, "label")) {
+        setToast("Escribe el nombre del servicio.");
+        return;
+      }
       await save(
         "renewals",
         {
@@ -1127,7 +1154,7 @@ export default function App() {
           client_price: (editor.item as Renewal | undefined)?.client_price ?? 0,
           currency: fromForm(form, "currency"),
           billing_months: Number(fromForm(form, "billing_months")),
-          notes: optional(fromForm(form, "notes")),
+          notes: serviceNotes(optional(fromForm(form, "notes")), setup),
         },
         id,
       );
@@ -1137,6 +1164,10 @@ export default function App() {
         return;
       }
       const renewal = editor.item as Renewal;
+      if (fromForm(form, "paid_on") > today()) {
+        setToast("El pago no puede tener una fecha futura.");
+        return;
+      }
       setBusy(true);
       const { error } = await supabase.rpc("record_renewal_payment", {
         p_renewal_id: renewal.id,
@@ -2059,6 +2090,10 @@ export default function App() {
                               ),
                               selectedRenewals,
                             );
+                            const { notes: serviceNote, setup } = readService(
+                              renewal.notes,
+                            );
+                            const receipt = setup.receipt;
                             return (
                               <div className="service-card" key={renewal.id}>
                                 <div className="detail-item">
@@ -2106,7 +2141,10 @@ export default function App() {
                                         : renewal.billing_months === 12
                                           ? "Primer año"
                                           : "Primer periodo"}{" "}
-                                      · pagado
+                                      ·{" "}
+                                      {costs.initialPaid
+                                        ? "pagado"
+                                        : "estimado"}
                                     </span>
                                     <strong>
                                       {costs.initial
@@ -2137,13 +2175,22 @@ export default function App() {
                                     className="button subtle small service-paid-button"
                                     onClick={() => markPaid(renewal)}
                                   >
-                                    <Check size={14} /> Registrar pago actual
+                                    <Check size={14} /> Registrar renovación
                                   </button>
                                 </div>
-                                {renewal.notes && (
+                                {receipt && (
+                                  <p className="receipt-line">
+                                    <Check size={15} /> Cobro anterior ·{" "}
+                                    {prettyDate(receipt.date)}{" "}
+                                    {receipt.amount != null &&
+                                      " · " +
+                                        money(receipt.amount, receipt.currency)}
+                                  </p>
+                                )}
+                                {serviceNote && (
                                   <p className="service-note">
                                     <strong>Observaciones:</strong>{" "}
-                                    {renewal.notes}
+                                    {serviceNote}
                                   </p>
                                 )}
                               </div>
@@ -2866,7 +2913,7 @@ export default function App() {
                         ? "Pago recurrente"
                         : "Movimiento",
                       event: "Objetivo",
-                      paid: "Registrar pago",
+                      paid: "Renovación al proveedor",
 
                       annualBilling: "Balance anual",
                     }[editor.kind]
@@ -2882,7 +2929,11 @@ export default function App() {
               </button>
             </div>
 
-            <form onSubmit={submitEditor} className="modal-form">
+            <form
+              key={editor.kind}
+              onSubmit={submitEditor}
+              className="modal-form"
+            >
               {editor.kind === "client" && (
                 <ClientFields item={editor.item as Client | undefined} />
               )}
@@ -2891,10 +2942,26 @@ export default function App() {
                   item={editor.item as Renewal | undefined}
                   clients={data.clients}
                   clientId={editor.clientId}
+                  historical={editor.historical}
                 />
               )}
               {editor.kind === "paid" && (
-                <PaymentFields renewal={editor.item as Renewal} />
+                <>
+                  <button
+                    type="button"
+                    className="previous-payment"
+                    onClick={() =>
+                      setEditor({
+                        kind: "renewal",
+                        item: editor.item,
+                        historical: true,
+                      })
+                    }
+                  >
+                    ¿El cliente ya pagó? Registrar cobro anterior
+                  </button>
+                  <PaymentFields renewal={editor.item as Renewal} />
+                </>
               )}
 
               {editor.kind === "annualBilling" && (
@@ -3247,11 +3314,42 @@ function RenewalFields({
   item,
   clients,
   clientId,
+  historical = false,
 }: {
   item?: Renewal;
   clients: Client[];
   clientId?: string;
+  historical?: boolean;
 }) {
+  const { notes, setup } = readService(item?.notes);
+  const preset = presetFor(item);
+  const [kind, setKind] = useState<RenewalKind>(item?.kind ?? "hosting");
+  const [plan, setPlan] = useState(preset.plan);
+  const [label, setLabel] = useState(item?.label ?? running.name);
+  const [initial, setInitial] = useState(preset.initial?.toFixed(2) ?? "");
+  const [renewal, setRenewal] = useState(preset.renewal?.toFixed(2) ?? "");
+  const [currency, setCurrency] = useState<Currency>(item?.currency ?? "PEN");
+  const [months, setMonths] = useState(item?.billing_months ?? 12);
+  const [first, setFirst] = useState(item?.first_purchased_on ?? "");
+  const [manual, setManual] = useState<string | null>(item?.due_date ?? null);
+  const automatic = firstDue(first, months);
+  const [paid, setPaid] = useState(historical || Boolean(setup.receipt));
+  const [received, setReceived] = useState<string | null>(
+    setup.receipt?.date ?? null,
+  );
+  const [providerPaid, setProviderPaid] = useState(Boolean(setup.initialPaid));
+  function applyPlan(enabled: boolean) {
+    setPlan(enabled);
+    setLabel(enabled ? running.name : "");
+    setInitial(enabled ? running.first.toFixed(2) : "");
+    setRenewal(enabled ? running.renewal.toFixed(2) : "");
+    setProviderPaid(false);
+    if (enabled) {
+      setCurrency("PEN");
+      if (months !== 12 && !item) setManual(null);
+      setMonths(12);
+    }
+  }
   return (
     <>
       <div className="form-grid">
@@ -3260,76 +3358,218 @@ function RenewalFields({
           value={item?.client_id ?? clientId}
           required
         />
-        <Select
-          label="Tipo"
-          name="kind"
-          value={item?.kind ?? "hosting"}
-          options={Object.entries(kindLabel).map(([value, label]) => ({
-            value,
-            label,
-          }))}
-        />
-        <Field
-          label="Nombre del servicio"
-          name="label"
-          defaultValue={item?.label}
-          required
-          placeholder="Ej. Hosting principal"
-        />
-        <Field
-          label="Próximo vencimiento"
-          name="due_date"
-          type="date"
-          defaultValue={item?.due_date ?? today()}
-          required
-        />
-        <Field
-          label="Primera compra del servicio"
-          name="first_purchased_on"
-          type="date"
-          defaultValue={item?.first_purchased_on}
-        />
-        <Field
-          label="Costo estimado de renovación"
-          name="provider_cost"
-          type="number"
-          defaultValue={item?.provider_cost}
-          min={0}
-          step="0.01"
-        />
-        <Select
-          label="Moneda del costo al proveedor"
-          name="currency"
-          value={item?.currency ?? "PEN"}
-          options={[
-            { value: "PEN", label: "Soles (PEN)" },
-            { value: "USD", label: "Dólares (USD)" },
-          ]}
-        />
-        <Select
-          label="Frecuencia"
-          name="billing_months"
-          value={String(item?.billing_months ?? 12)}
-          options={[
-            { value: "1", label: "Mensual" },
-            { value: "3", label: "Cada 3 meses" },
-            { value: "6", label: "Cada 6 meses" },
-            { value: "12", label: "Anual" },
-            { value: "24", label: "Cada 2 años" },
-          ]}
-        />
+        <label className="field">
+          <span>Tipo</span>
+          <select
+            name="kind"
+            value={kind}
+            onChange={(e) => {
+              const next = e.target.value as RenewalKind;
+              setKind(next);
+              if (next === "hosting" && !item) applyPlan(true);
+              else if (plan) applyPlan(false);
+            }}
+          >
+            {Object.entries(kindLabel).map(([key, text]) => (
+              <option key={key} value={key}>
+                {text}
+              </option>
+            ))}
+          </select>
+        </label>
+        {kind === "hosting" && (
+          <label className="field">
+            <span>Plan de hosting</span>
+            <select
+              name="plan"
+              value={plan ? "running" : "custom"}
+              onChange={(e) => applyPlan(e.target.value === "running")}
+            >
+              <option value="running">Plan Running</option>
+              <option value="custom">Otro plan</option>
+            </select>
+          </label>
+        )}
+        {plan ? (
+          <input type="hidden" name="label" value={label} />
+        ) : (
+          <label className="field">
+            <span>
+              Nombre del servicio <b>*</b>
+            </span>
+            <input
+              name="label"
+              required
+              value={label}
+              onChange={(e) => setLabel(e.target.value)}
+              placeholder="Nombre o plan contratado"
+            />
+          </label>
+        )}
+        <label className="field">
+          <span>Frecuencia</span>
+          <select
+            name="billing_months"
+            value={months}
+            onChange={(e) => {
+              setMonths(Number(e.target.value));
+              if (first) setManual(null);
+            }}
+          >
+            {[
+              [1, "Mensual"],
+              [3, "Cada 3 meses"],
+              [6, "Cada 6 meses"],
+              [12, "Anual"],
+              [24, "Cada 2 años"],
+            ].map(([value, text]) => (
+              <option key={value} value={value}>
+                {text}
+              </option>
+            ))}
+            {![1, 3, 6, 12, 24].includes(months) && (
+              <option value={months}>{months} meses</option>
+            )}
+          </select>
+        </label>
+        <label className="field">
+          <span>Primera compra del servicio</span>
+          <input
+            type="date"
+            name="first_purchased_on"
+            value={first}
+            onChange={(e) => {
+              setFirst(e.target.value);
+              setManual(null);
+            }}
+          />
+        </label>
+        <label className="field">
+          <span>
+            Próximo vencimiento <b>*</b>
+          </span>
+          <input
+            type="date"
+            name="due_date"
+            value={manual ?? automatic}
+            required
+            onChange={(e) => setManual(e.target.value)}
+          />
+        </label>
       </div>
-      <p className="form-hint">
-        El aviso aparecerá 30 días antes. Este costo es lo que pagarás al
-        proveedor; el total que cobras al cliente por hosting, dominio y soporte
-        se registra una sola vez en el balance anual de su ficha. Si este
-        servicio ya existía, revisa el estimado: podría ser el precio
-        promocional del primer año.
-      </p>
-      <Notes value={item?.notes} label="Observaciones" />
+      <section className="setup-costs">
+        <div className="setup-title">
+          <strong>Costos del proveedor</strong>
+          <select
+            aria-label="Moneda del proveedor"
+            name="currency"
+            value={currency}
+            onChange={(e) => setCurrency(e.target.value as Currency)}
+          >
+            <option value="PEN">Soles (PEN)</option>
+            <option value="USD">Dólares (USD)</option>
+          </select>
+        </div>
+        <div className="form-grid">
+          <label className="field">
+            <span>
+              {months === 12 ? "Primer año" : "Primer periodo"}
+              {plan ? " · IGV incluido" : ""}
+            </span>
+            <input
+              type="number"
+              min="0"
+              step="0.01"
+              name="initial_cost"
+              value={initial}
+              required={providerPaid}
+              onChange={(e) => setInitial(e.target.value)}
+            />
+          </label>
+          <label className="field">
+            <span>
+              {months === 12 ? "Desde el segundo año" : "Costo de renovación"}
+            </span>
+            <input
+              type="number"
+              min="0"
+              step="0.01"
+              name="provider_cost"
+              value={renewal}
+              onChange={(e) => setRenewal(e.target.value)}
+            />
+          </label>
+        </div>
+        <label className="checkbox-field">
+          <input
+            name="initial_paid"
+            type="checkbox"
+            checked={providerPaid}
+            onChange={(e) => setProviderPaid(e.target.checked)}
+          />
+          Ya pagué el primer periodo al proveedor
+        </label>
+      </section>
+      <section className="setup-costs">
+        <label className="checkbox-field">
+          <input
+            name="client_paid"
+            type="checkbox"
+            checked={paid}
+            onChange={(e) => setPaid(e.target.checked)}
+          />
+          El cliente ya pagó
+        </label>
+        {paid && (
+          <div className="form-grid">
+            <label className="field">
+              <span>
+                Fecha del cobro <b>*</b>
+              </span>
+              <input
+                type="date"
+                name="received_on"
+                required
+                max={today()}
+                value={received ?? (first <= today() ? first : "")}
+                onChange={(e) => setReceived(e.target.value)}
+              />
+            </label>
+            <label className="field">
+              <span>Importe recibido</span>
+              <div className="receipt-value">
+                <select
+                  aria-label="Moneda del cobro"
+                  name="received_currency"
+                  defaultValue={setup.receipt?.currency ?? "PEN"}
+                >
+                  <option value="PEN">S/</option>
+                  <option value="USD">US$</option>
+                </select>
+                <input
+                  name="received_amount"
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  defaultValue={setup.receipt?.amount}
+                  placeholder="Opcional"
+                />
+              </div>
+            </label>
+          </div>
+        )}
+        {(paid || providerPaid) && (
+          <p>
+            Se guardará en la ficha con la fecha original, sin movimientos en
+            Finanzas ni cambios adicionales al vencimiento.
+          </p>
+        )}
+      </section>
+      <Notes value={notes} label="Observaciones" />
     </>
   );
 }
+
 function PaymentFields({ renewal }: { renewal: Renewal }) {
   return (
     <>
@@ -3340,16 +3580,16 @@ function PaymentFields({ renewal }: { renewal: Renewal }) {
       </p>
       <div className="form-grid">
         <Field
-          label="Fecha del pago"
+          label="Fecha real de la renovación"
           name="paid_on"
           type="date"
-          defaultValue={today()}
           required
         />
         <Field
           label="Pagado al proveedor (real)"
           name="provider_cost"
           type="number"
+          defaultValue={presetFor(renewal).renewal}
           min={0}
           step="0.01"
           required
@@ -3359,7 +3599,7 @@ function PaymentFields({ renewal }: { renewal: Renewal }) {
           label="Costo estimado para la próxima renovación"
           name="next_provider_cost"
           type="number"
-          defaultValue={renewal.provider_cost}
+          defaultValue={presetFor(renewal).renewal}
           min={0}
           step="0.01"
         />
@@ -3664,7 +3904,10 @@ function AnnualBillingFields({
         label="Fecha en que recibiste el pago del cliente"
         name="charged_on"
         type="date"
-        defaultValue={item ? item.charged_on : today()}
+        key={activeYear}
+        defaultValue={
+          item ? item.charged_on : historicalReceipt(renewals, activeYear)?.date
+        }
       />
       <Notes value={item?.notes} />
     </>

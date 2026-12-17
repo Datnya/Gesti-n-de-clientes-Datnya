@@ -1,3 +1,4 @@
+import { netReceipt, receiptDetails } from "./receipts.ts";
 import { calculateSupport, chargeTotal, itemizedCharge } from "./annual.ts";
 import { addMonths, parseDay } from "./dates.ts";
 import type { CalendarEvent, Client, Data, Currency } from "./types";
@@ -155,6 +156,13 @@ export function monthlyNet(data: Data, day: string) {
   // on collection, with provider costs deducted once in the client's currency.
   for (const t of data.transactions) {
     if (!inPeriod(t.occurred_on)) continue;
+    const receipt = t.kind === "income" ? receiptDetails(t.description) : null;
+    if (receipt) {
+      const net = netReceipt(receipt);
+      add(t.currency, net.amount);
+      if (net.pending) pending++;
+      continue;
+    }
     if (
       t.kind === "income" &&
       !/^(hosting|dominios?|hosting y dominios?)$/i.test(t.category.trim())

@@ -1,3 +1,10 @@
+import { ClientReceiptForm } from "./components/ClientReceiptForm";
+import {
+  clientReceipts,
+  movementTitle,
+  receiptDescription,
+  receiptDetails,
+} from "./lib/receipts";
 import {
   historicalReceipt,
   running,
@@ -113,7 +120,8 @@ type Editor = {
     | "transaction"
     | "event"
     | "paid"
-    | "annualBilling";
+    | "annualBilling"
+    | "clientReceipt";
   item?:
     Client | Renewal | Credential | Transaction | CalendarEvent | AnnualBilling;
   clientId?: string;
@@ -989,6 +997,57 @@ export default function App() {
     return true;
   }
 
+  async function deleteReceiptYear(
+    year: number,
+    items: Transaction[],
+    legacy: AnnualBilling[],
+  ) {
+    if (!supabase || !session || busy) return;
+    if (
+      !window.confirm(
+        "¿Eliminar los " +
+          (items.length + legacy.length) +
+          " registros de cobro de " +
+          year +
+          "? Los movimientos correspondientes se quitarán de Finanzas y del resumen de ingresos.",
+      )
+    )
+      return;
+    setBusy(true);
+    try {
+      if (items.length) {
+        const { error } = await supabase
+          .from("transactions")
+          .delete()
+          .eq("owner_id", session.user.id)
+          .in(
+            "id",
+            items.map((t) => t.id),
+          );
+        if (error) throw error;
+      }
+      if (legacy.length) {
+        const { error } = await supabase
+          .from("client_annual_billing")
+          .delete()
+          .eq("owner_id", session.user.id)
+          .in(
+            "id",
+            legacy.map((t) => t.id),
+          );
+        if (error) throw error;
+      }
+      setToast("Cobros eliminados");
+    } catch {
+      setToast(
+        "No se pudieron eliminar todos los registros. Revisa los que siguen en la ficha.",
+      );
+    } finally {
+      await loadData();
+      setBusy(false);
+    }
+  }
+
   function markPaid(renewal: Renewal) {
     setEditor({ kind: "paid", item: renewal });
   }
@@ -1189,6 +1248,39 @@ export default function App() {
       setEditor(null);
       setToast(
         "Pago registrado en Finanzas y próximo vencimiento actualizado.",
+      );
+    } else if (editor.kind === "clientReceipt") {
+      const previous = editor.item as Transaction | undefined;
+      const date = fromForm(form, "occurred_on");
+      const title = fromForm(form, "receipt_title");
+      const number = (field: string) =>
+        fromForm(form, field) === "" ? null : Number(fromForm(form, field));
+      const development = number("development") ?? 0;
+      const packagePrice = number("package_price") ?? 0;
+      const amount = Math.round((development + packagePrice) * 100) / 100;
+      const client = editor.clientId ?? previous?.client_id;
+      if (!client || !title || amount <= 0 || !date || date > today()) {
+        setToast("Completa el servicio, un importe y la fecha real del cobro.");
+        return;
+      }
+      await save(
+        "transactions",
+        {
+          client_id: client,
+          kind: "income",
+          category: "Cobro de cliente",
+          occurred_on: date,
+          amount,
+          currency: fromForm(form, "currency"),
+          description: receiptDescription({
+            title,
+            development,
+            packagePrice,
+            hosting: packagePrice ? number("hosting_cost") : null,
+            domain: packagePrice ? number("domain_cost") : null,
+          }),
+        },
+        id,
       );
     } else if (editor.kind === "annualBilling") {
       const year = Number(fromForm(form, "billing_year"));
@@ -1442,6 +1534,7 @@ export default function App() {
       transaction: "transactions",
       event: "calendar_events",
       annualBilling: "client_annual_billing",
+      clientReceipt: "transactions",
     } as const;
     if (
       await remove(
@@ -1801,8 +1894,8 @@ export default function App() {
                   </strong>
                   {!!net.pending && (
                     <small>
-                      {net.pending} cobro(s) sin incluir. Revisa las fechas y
-                      los costos anuales.
+                      {net.pending} cobro(s) pendientes de conciliar. Revisa las
+                      fechas y los costos anuales.
                     </small>
                   )}
                 </div>
@@ -2203,24 +2296,44 @@ export default function App() {
                       )}
                     </details>
                     <details>
-                      <summary>Cobros y costos por año</summary>{" "}
+                      <summary>Cobros por año</summary>
                       <AnnualLedger
                         renewals={selectedRenewals}
-                        payments={data.renewalPayments.filter((payment) =>
-                          selectedRenewals.some(
-                            (renewal) => renewal.id === payment.renewal_id,
-                          ),
+                        receipts={clientReceipts(
+                          data.transactions,
+                          selectedClient.id,
                         )}
                         billing={data.annualBilling.filter(
                           (item) => item.client_id === selectedClient.id,
                         )}
-                        onEdit={(year, item) =>
+                        onAdd={(year) =>
+                          setEditor({
+                            kind: "clientReceipt",
+                            clientId: selectedClient.id,
+                            billingYear: year,
+                          })
+                        }
+                        onEdit={(item) =>
+                          setEditor({
+                            kind: receiptDetails(item.description)
+                              ? "clientReceipt"
+                              : "transaction",
+                            item,
+                          })
+                        }
+                        onLegacy={(item) =>
                           setEditor({
                             kind: "annualBilling",
                             item,
                             clientId: selectedClient.id,
-                            billingYear: year,
+                            billingYear: item.billing_year,
                           })
+                        }
+                        onService={(item) =>
+                          setEditor({ kind: "renewal", item, historical: true })
+                        }
+                        onDelete={(year, items, legacy) =>
+                          void deleteReceiptYear(year, items, legacy)
                         }
                       />
                     </details>
@@ -2652,7 +2765,9 @@ export default function App() {
                           )}
                         </div>
                         <div className="transaction-main">
-                          <strong>{transaction.description}</strong>
+                          <strong>
+                            {movementTitle(transaction.description)}
+                          </strong>
                           <span>
                             {transaction.occurred_on > day && "Programado · "}
                             {transaction.category} ·{" "}
@@ -2688,7 +2803,9 @@ export default function App() {
                               title="Editar"
                               onClick={() =>
                                 setEditor({
-                                  kind: "transaction",
+                                  kind: receiptDetails(transaction.description)
+                                    ? "clientReceipt"
+                                    : "transaction",
                                   item: transaction,
                                 })
                               }
@@ -2702,7 +2819,7 @@ export default function App() {
                                 void remove(
                                   "transactions",
                                   transaction.id,
-                                  transaction.description,
+                                  movementTitle(transaction.description),
                                 )
                               }
                             >
@@ -2915,7 +3032,8 @@ export default function App() {
                       event: "Objetivo",
                       paid: "Renovación al proveedor",
 
-                      annualBilling: "Balance anual",
+                      annualBilling: "Editar balance anual",
+                      clientReceipt: "Cobro de cliente",
                     }[editor.kind]
                   }
                 </h2>
@@ -2964,6 +3082,27 @@ export default function App() {
                 </>
               )}
 
+              {editor.kind === "clientReceipt" &&
+                (() => {
+                  const item = editor.item as Transaction | undefined;
+                  const client = editor.clientId ?? item?.client_id;
+                  const renewals = data.renewals.filter(
+                    (r) => r.client_id === client,
+                  );
+                  return (
+                    <ClientReceiptForm
+                      item={item}
+                      year={editor.billingYear}
+                      renewals={renewals}
+                      payments={data.renewalPayments.filter((p) =>
+                        renewals.some((r) => r.id === p.renewal_id),
+                      )}
+                      billing={data.annualBilling.filter(
+                        (b) => b.client_id === client,
+                      )}
+                    />
+                  );
+                })()}
               {editor.kind === "annualBilling" && (
                 <AnnualBillingFields
                   item={editor.item as AnnualBilling | undefined}

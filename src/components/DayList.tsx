@@ -1,0 +1,131 @@
+import { CalendarDays, Check, Pencil, Plus, Repeat2 } from "lucide-react";
+import type { CalendarEvent, Data, Renewal } from "../lib/types";
+import { prettyDate, today } from "../lib/dates";
+import { readNotes } from "../lib/workspace";
+type Props = {
+  date: string;
+  data: Data;
+  events: CalendarEvent[];
+  busy: boolean;
+  add: () => void;
+  edit: (e: CalendarEvent) => void;
+  toggle: (e: CalendarEvent) => void;
+  pay: (r: Renewal) => void;
+  open: (r: Renewal) => void;
+};
+export function DayList({
+  date,
+  data,
+  events,
+  busy,
+  add,
+  edit,
+  toggle,
+  pay,
+  open,
+}: Props) {
+  const items = events
+    .filter((e) => e.event_date === date)
+    .sort((a, b) => Number(a.completed) - Number(b.completed));
+  const due = data.renewals.filter((r) => r.due_date === date);
+  const total = items.length + due.length;
+  const done = items.filter((e) => e.completed).length;
+  const company = (id: string | null) =>
+    data.clients.find((c) => c.id === id)?.company_name;
+  return (
+    <section className="panel day-list">
+      <div className="day-heading">
+        <div>
+          <span className="day-kicker">
+            {date === today() ? "Hoy" : "Agenda"}
+          </span>
+          <h2>
+            {prettyDate(date, {
+              weekday: "long",
+              day: "numeric",
+              month: "long",
+            })}
+          </h2>
+        </div>
+        <button className="button primary" onClick={add}>
+          <Plus size={16} />
+          Nuevo objetivo
+        </button>
+      </div>
+      {!!total && (
+        <div className="progress-line">
+          <progress max={total} value={done} />
+          {done} de {total} completados
+        </div>
+      )}
+      {due.map((r) => (
+        <div className="goal-row due-row" key={r.id}>
+          <CalendarDays size={19} />
+          <button className="goal-name" onClick={() => open(r)}>
+            {r.label}
+            <small>Vencimiento · {company(r.client_id)}</small>
+          </button>
+          <button className="small-add" onClick={() => pay(r)}>
+            Registrar pago
+          </button>
+        </div>
+      ))}
+      {items.map((e) => {
+        const info = readNotes(e.notes);
+        return (
+          <div
+            key={e.id}
+            className={"goal-row" + (e.completed ? " is-done" : "")}
+          >
+            <button
+              className="goal-check"
+              role="checkbox"
+              aria-label={e.title}
+              aria-checked={e.completed}
+              disabled={busy}
+              onClick={() => toggle(e)}
+            >
+              {e.completed && <Check size={15} />}
+            </button>
+            <button
+              className="goal-name"
+              onClick={() => toggle(e)}
+              disabled={busy}
+            >
+              <span>{e.title}</span>
+              <small>
+                {info.months && <Repeat2 size={13} />}
+                {[
+                  info.months
+                    ? "Gasto mensual"
+                    : {
+                        task: "Objetivo",
+                        deadline: "Entrega",
+                        meeting: "Reunión",
+                      }[e.kind],
+                  company(e.client_id),
+                  info.notes,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </small>
+            </button>
+            <button
+              className="icon-button"
+              title={info.months ? "Editar serie mensual" : "Editar objetivo"}
+              onClick={() => edit(e)}
+            >
+              <Pencil size={15} />
+            </button>
+          </div>
+        );
+      })}
+      {!total && (
+        <div className="free-day">
+          <CalendarDays size={26} />
+          Sin pendientes para este día
+        </div>
+      )}
+    </section>
+  );
+}

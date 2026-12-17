@@ -5,6 +5,7 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
 import "./styles.css";
+import "./workspace.css";
 
 const sample=sampleContent(location.pathname);
 if(sample)document.title=sample.name+(sample.templateId==="hello-kitty"?" · Mi cumpleaños":" · Mis quince años");
@@ -14,8 +15,3 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
     {sample ? <main style={{height:"100dvh"}}><InvitationFrame content={sample}/></main> : id !== null ? <PublicInvitation id={id} /> : <App />}
   </React.StrictMode>,
 );
-
-
-
-
-

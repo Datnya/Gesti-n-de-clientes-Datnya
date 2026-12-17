@@ -1,4 +1,15 @@
-import {InvitationManager} from "./invitations/InvitationManager";
+import { DayList } from "./components/DayList";
+import {
+  readNotes,
+  encodeNotes,
+  activeClient,
+  matches,
+  monthlyNet,
+  monthEvents,
+  toggleValues,
+  type Activity,
+} from "./lib/workspace";
+import { InvitationManager } from "./invitations/InvitationManager";
 import { Prospects } from "./components/Prospects";
 import "./components/agenda-crm.css";
 import {
@@ -19,12 +30,10 @@ import {
   BriefcaseBusiness,
   CalendarDays,
   Check,
-  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   CircleAlert,
   Copy,
-  CreditCard,
   ExternalLink,
   Eye,
   EyeOff,
@@ -69,15 +78,31 @@ import type {
   Transaction,
 } from "./lib/types";
 import { AnnualLedger } from "./components/AnnualLedger";
-import { annualBreakdown, billingServices, calculateSupport, chargeTotal, itemizedCharge, type BillingService } from "./lib/annual";
+import {
+  annualBreakdown,
+  billingServices,
+  calculateSupport,
+  itemizedCharge,
+  type BillingService,
+} from "./lib/annual";
 import { credentialPriority } from "./lib/credentials";
 
-type View = "invitations" | "overview" | "clients" | "payments" | "finances" | "calendar";
+type View = "invitations" | "overview" | "clients" | "finances" | "calendar";
 const LOGIN_ALIAS = "datnya.monzon";
 const LOGIN_EMAIL = "datnyamonzon1@gmail.com";
 type Editor = {
-  kind: "client" | "renewal" | "credential" | "transaction" | "event" | "vault" | "paid" | "pastPayment" | "annualBilling";
-  item?: Client | Renewal | Credential | Transaction | CalendarEvent | AnnualBilling;
+  kind:
+    | "client"
+    | "renewal"
+    | "credential"
+    | "transaction"
+    | "event"
+    | "vault"
+    | "paid"
+    | "pastPayment"
+    | "annualBilling";
+  item?:
+    Client | Renewal | Credential | Transaction | CalendarEvent | AnnualBilling;
   clientId?: string;
   renewalId?: string;
   billingYear?: number;
@@ -148,7 +173,8 @@ const demoData: Data = {
       client_price: 450,
       currency: "PEN",
       billing_months: 12,
-      notes: "Renovación con el proveedor de hosting; confirmar precio antes de avisar al cliente.",
+      notes:
+        "Renovación con el proveedor de hosting; confirmar precio antes de avisar al cliente.",
       created_at: today(),
     },
     {
@@ -229,8 +255,20 @@ const demoData: Data = {
       charged_support: 50,
       cost_breakdown: {
         version: 2,
-        hosting: { currency: "PEN", estimated: 120, paid: 120, estimated_client_currency: null, paid_client_currency: null },
-        domain: { currency: "PEN", estimated: 30, paid: 30, estimated_client_currency: null, paid_client_currency: null },
+        hosting: {
+          currency: "PEN",
+          estimated: 120,
+          paid: 120,
+          estimated_client_currency: null,
+          paid_client_currency: null,
+        },
+        domain: {
+          currency: "PEN",
+          estimated: 30,
+          paid: 30,
+          estimated_client_currency: null,
+          paid_client_currency: null,
+        },
         support: true,
       },
       charged_on: offsetDate(-347),
@@ -298,18 +336,11 @@ const nav: { id: View; label: string; icon: typeof LayoutDashboard }[] = [
   { id: "overview", label: "Resumen", icon: LayoutDashboard },
   { id: "clients", label: "Clientes", icon: UsersRound },
   { id: "invitations", label: "Invitaciones", icon: CalendarDays },
-  { id: "payments", label: "Vencimientos", icon: CreditCard },
+
   { id: "finances", label: "Finanzas", icon: Wallet },
   { id: "calendar", label: "Calendario", icon: CalendarDays },
 ];
-const titleByView: Record<View, string> = {
-  invitations: "Generador de invitaciones",
-  overview: "Tu espacio de trabajo",
-  clients: "Clientes",
-  payments: "Vencimientos",
-  finances: "Finanzas",
-  calendar: "Calendario",
-};
+
 const kindLabel: Record<RenewalKind, string> = {
   hosting: "Hosting",
   domain: "Dominio",
@@ -327,29 +358,29 @@ const rawFromForm = (form: HTMLFormElement, name: string) =>
   String(new FormData(form).get(name) ?? "");
 const optional = (value: string) => value || null;
 const isUrl = (value: string) => !value || /^(https?:\/\/|www\.)/i.test(value);
-const hrefFor = (value: string) => /^www\./i.test(value) ? `https://${value}` : value;
-const industries = ["Tecnología", "Comercio", "Gastronomía", "Salud", "Educación", "Construcción", "Inmobiliaria", "Turismo", "Servicios profesionales", "Finanzas", "Transporte y logística", "Manufactura", "Agricultura", "Belleza y bienestar", "Diseño y creatividad", "Entretenimiento", "Organización sin fines de lucro"];
+const hrefFor = (value: string) =>
+  /^www\./i.test(value) ? `https://${value}` : value;
+const industries = [
+  "Tecnología",
+  "Comercio",
+  "Gastronomía",
+  "Salud",
+  "Educación",
+  "Construcción",
+  "Inmobiliaria",
+  "Turismo",
+  "Servicios profesionales",
+  "Finanzas",
+  "Transporte y logística",
+  "Manufactura",
+  "Agricultura",
+  "Belleza y bienestar",
+  "Diseño y creatividad",
+  "Entretenimiento",
+  "Organización sin fines de lucro",
+];
 const getClient = (data: Data, id: string | null) =>
   data.clients.find((client) => client.id === id);
-const statusOf = (date: string, remindDays = 30) => {
-  const days = daysUntil(date);
-  if (days < 0)
-    return { label: `Vencido hace ${Math.abs(days)} d`, className: "danger" };
-  if (days === 0) return { label: "Vence hoy", className: "danger" };
-  if (days <= remindDays)
-    return { label: `En ${days} días`, className: "warning" };
-  return { label: `En ${days} días`, className: "neutral" };
-};
-
-function Badge({
-  children,
-  tone = "neutral",
-}: {
-  children: ReactNode;
-  tone?: string;
-}) {
-  return <span className={`badge ${tone}`}>{children}</span>;
-}
 
 function Empty({
   icon: Icon,
@@ -374,26 +405,6 @@ function Empty({
   );
 }
 
-function SectionHeading({
-  eyebrow,
-  title,
-  action,
-}: {
-  eyebrow?: string;
-  title: string;
-  action?: ReactNode;
-}) {
-  return (
-    <div className="section-heading">
-      <div>
-        {eyebrow && <span className="eyebrow">{eyebrow}</span>}
-        <h2>{title}</h2>
-      </div>
-      {action}
-    </div>
-  );
-}
-
 export default function App() {
   const [session, setSession] = useState<Session | null>(null);
   const [settingPassword, setSettingPassword] = useState(passwordLinkPending);
@@ -405,7 +416,85 @@ export default function App() {
   const [query, setQuery] = useState("");
   const [year, setYear] = useState(new Date().getFullYear());
   const [month, setMonth] = useState(new Date().getMonth());
-  const [agenda, setAgenda] = useState<{date: string; eventId?: string} | null>(null);
+  const [clientView, setClientView] = useState<"menu" | "registered" | "crm">(
+    "menu",
+  );
+  const [industryFilter, setIndustryFilter] = useState("");
+  const [onlyActive, setOnlyActive] = useState(false);
+  const [day, setDay] = useState(today);
+  const [agenda, setAgenda] = useState(today);
+  const [showAlerts, setShowAlerts] = useState(false);
+  useEffect(() => {
+    const refresh = () => setDay(today());
+    const timer = window.setInterval(refresh, 30000);
+    window.addEventListener("focus", refresh);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", refresh);
+    };
+  }, []);
+  const visibleEvents = useMemo(
+    () => monthEvents(data.events, year, month),
+    [year, month, data.events],
+  );
+  const currentEvents = useMemo(
+    () =>
+      monthEvents(
+        data.events,
+        parseDay(day).getFullYear(),
+        parseDay(day).getMonth(),
+      ),
+    [data.events, day],
+  );
+  const activeIds = new Set(
+    data.clients.filter((c) => activeClient(c, data, day)).map((c) => c.id),
+  );
+  const net = monthlyNet(data, day);
+  const filtered = data.clients.filter(
+    (c) =>
+      (!onlyActive || activeIds.has(c.id)) &&
+      (!industryFilter || (c.industry || "Sin rubro") === industryFilter) &&
+      matches(c, query),
+  );
+  const rubros = [
+    ...new Set(data.clients.map((c) => c.industry || "Sin rubro")),
+  ].sort((a, b) => a.localeCompare(b, "es"));
+  function selectDate(date: string) {
+    const d = parseDay(date);
+    setYear(d.getFullYear());
+    setMonth(d.getMonth());
+    setAgenda(date);
+    setCalendarMode("month");
+  }
+  function dayList(date: string, events: CalendarEvent[]) {
+    return (
+      <DayList
+        date={date}
+        data={data}
+        events={events}
+        busy={busy}
+        add={() =>
+          setEditor({
+            kind: "event",
+            item: { event_date: date } as CalendarEvent,
+          })
+        }
+        edit={(e) =>
+          setEditor({
+            kind: "event",
+            item: data.events.find((item) => item.id === e.id),
+          })
+        }
+        pay={markPaid}
+        open={(r) => {
+          openView("clients");
+          setClientView("registered");
+          setSelectedClientId(r.client_id);
+        }}
+        toggle={toggleEvent}
+      />
+    );
+  }
   const [calendarMode, setCalendarMode] = useState<"month" | "year">("month");
   const [mobileOpen, setMobileOpen] = useState(false);
   const [toast, setToast] = useState("");
@@ -435,7 +524,8 @@ export default function App() {
           setRevealed({});
           setAvatar(null);
           setProfileOpen(false);
-          setAgenda(null);
+          setAgenda(today());
+          setView("overview");
           setSelectedClientId(null);
           setEditor(null);
         }
@@ -446,21 +536,36 @@ export default function App() {
 
   async function loadData() {
     if (!supabase || !session) return;
-    const [clients, renewals, renewalPayments, annualBilling, credentials, transactions, events, vault, profile] =
-      await Promise.all([
-        supabase.from("clients").select("*").order("company_name"),
-        supabase.from("renewals").select("*").order("due_date"),
-        supabase.from("renewal_payments").select("*").order("paid_on", { ascending: false }),
-        supabase.from("client_annual_billing").select("*").order("billing_year", { ascending: false }),
-        supabase.from("credentials").select("*").order("service"),
-        supabase
-          .from("transactions")
-          .select("*")
-          .order("occurred_on", { ascending: false }),
-        supabase.from("calendar_events").select("*").order("event_date"),
-        supabase.from("vault_settings").select("verifier").maybeSingle(),
-        supabase.from("user_profiles").select("avatar_data").maybeSingle(),
-      ]);
+    const [
+      clients,
+      renewals,
+      renewalPayments,
+      annualBilling,
+      credentials,
+      transactions,
+      events,
+      vault,
+      profile,
+    ] = await Promise.all([
+      supabase.from("clients").select("*").order("company_name"),
+      supabase.from("renewals").select("*").order("due_date"),
+      supabase
+        .from("renewal_payments")
+        .select("*")
+        .order("paid_on", { ascending: false }),
+      supabase
+        .from("client_annual_billing")
+        .select("*")
+        .order("billing_year", { ascending: false }),
+      supabase.from("credentials").select("*").order("service"),
+      supabase
+        .from("transactions")
+        .select("*")
+        .order("occurred_on", { ascending: false }),
+      supabase.from("calendar_events").select("*").order("event_date"),
+      supabase.from("vault_settings").select("verifier").maybeSingle(),
+      supabase.from("user_profiles").select("avatar_data").maybeSingle(),
+    ]);
     const error = [
       clients,
       renewals,
@@ -493,7 +598,11 @@ export default function App() {
     if (!supabase || !session) {
       setAvatar(value);
       setProfileOpen(false);
-      setToast(value ? "Foto actualizada en la vista previa." : "Foto eliminada de la vista previa.");
+      setToast(
+        value
+          ? "Foto actualizada en la vista previa."
+          : "Foto eliminada de la vista previa.",
+      );
       return;
     }
     setBusy(true);
@@ -508,7 +617,9 @@ export default function App() {
     }
     setAvatar(value);
     setProfileOpen(false);
-    setToast(value ? "Foto de perfil actualizada." : "Foto de perfil eliminada.");
+    setToast(
+      value ? "Foto de perfil actualizada." : "Foto de perfil eliminada.",
+    );
   }
 
   async function chooseAvatar(event: ChangeEvent<HTMLInputElement>) {
@@ -564,11 +675,14 @@ export default function App() {
     }
     if (!passphrase) {
       setEditor({ kind: "vault" });
-      setToast("Desbloquea la caja fuerte para copiar la contraseña.");
+      setToast("Desbloquea los accesos para copiar la contraseña.");
       return;
     }
     try {
-      const password = await decryptSecret(credential.encrypted_password, passphrase);
+      const password = await decryptSecret(
+        credential.encrypted_password,
+        passphrase,
+      );
       await copyText(password, "Contraseña");
     } catch {
       setToast("No se pudo copiar la contraseña. Revisa la clave maestra.");
@@ -620,7 +734,21 @@ export default function App() {
             type: "renewal" as const,
             days: daysUntil(r.due_date),
           })),
-        ...data.events
+        ...[
+          ...data.events.filter((e) => !readNotes(e.notes).months),
+          ...[-1, 0, 1].flatMap((offset) => {
+            const d = new Date(
+              parseDay(day).getFullYear(),
+              parseDay(day).getMonth() + offset,
+              1,
+            );
+            return monthEvents(
+              data.events.filter((e) => readNotes(e.notes).months),
+              d.getFullYear(),
+              d.getMonth(),
+            );
+          }),
+        ]
           .filter(
             (e) => !e.completed && daysUntil(e.event_date) <= e.remind_days,
           )
@@ -632,16 +760,9 @@ export default function App() {
             days: daysUntil(e.event_date),
           })),
       ].sort((a, b) => a.date.localeCompare(b.date)),
-    [data],
+    [data, day],
   );
-  const currentYear = new Date().getFullYear();
-  const chargedThisYear = (currency: Currency) => data.annualBilling
-    .filter((item) => Number((item.charged_on ?? `${item.billing_year}-01-01`).slice(0, 4)) === currentYear && item.currency === currency)
-    .reduce((sum, item) => sum + Number(chargeTotal(item, "charged") ?? 0), 0);
-  const providerPaidThisYear = (currency: Currency) => data.renewalPayments
-    .filter((payment) => Number(payment.paid_on.slice(0, 4)) === currentYear && payment.currency === currency)
-    .reduce((sum, payment) => sum + Number(payment.provider_cost), 0);
-  const hasUsd = data.annualBilling.some((item) => item.currency === "USD") || data.renewalPayments.some((item) => item.currency === "USD");
+
   const selectedClient = getClient(data, selectedClientId);
   const selectedRenewals = data.renewals.filter(
     (renewal) => renewal.client_id === selectedClientId,
@@ -679,7 +800,9 @@ export default function App() {
     const { error } = await supabase.auth.resetPasswordForEmail(LOGIN_EMAIL);
     setBusy(false);
     if (error) {
-      setToast("No pudimos enviar el enlace. Espera unos minutos e inténtalo de nuevo.");
+      setToast(
+        "No pudimos enviar el enlace. Espera unos minutos e inténtalo de nuevo.",
+      );
       return;
     }
     setRecoverySent(true);
@@ -732,13 +855,14 @@ export default function App() {
     const result = id
       ? await supabase.from(table).update(payload).eq("id", id)
       : await supabase.from(table).insert(payload);
-    setBusy(false);
     if (result.error) {
+      setBusy(false);
       setToast(`No se pudo guardar: ${result.error.message}`);
       return false;
     }
     await loadData();
     setEditor(null);
+    setBusy(false);
     setToast("Guardado correctamente");
     return true;
   }
@@ -780,7 +904,7 @@ export default function App() {
   async function unlockVault(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!supabase || !session) {
-      setToast("Conecta Supabase para usar la caja fuerte.");
+      setToast("Conecta Supabase para usar los accesos.");
       return;
     }
     const entered = rawFromForm(event.currentTarget, "passphrase");
@@ -802,7 +926,7 @@ export default function App() {
       }
       setPassphrase(entered);
       setEditor(null);
-      setToast("Caja fuerte desbloqueada");
+      setToast("Accesos desbloqueados");
     } catch {
       setToast("La clave maestra es incorrecta o no se pudo configurar.");
     }
@@ -818,7 +942,10 @@ export default function App() {
       return;
     }
     if (!configured) {
-      setRevealed((current) => ({ ...current, [credential.id]: "clave-de-ejemplo" }));
+      setRevealed((current) => ({
+        ...current,
+        [credential.id]: "clave-de-ejemplo",
+      }));
       return;
     }
     if (!passphrase) {
@@ -863,6 +990,10 @@ export default function App() {
         setToast("El sitio web debe comenzar con www., https:// o http://");
         return;
       }
+      if (!fromForm(form, "company_name")) {
+        setToast("Escribe el nombre de la empresa.");
+        return;
+      }
       const industry = fromForm(form, "industry");
       const customIndustry = fromForm(form, "industry_other");
       if (industry === "other" && !customIndustry) {
@@ -880,7 +1011,9 @@ export default function App() {
           email: optional(fromForm(form, "email")),
           website: optional(website),
           industry: optional(industry === "other" ? customIndustry : industry),
-          notes: optional(fromForm(form, "notes")),
+          notes: encodeNotes(optional(fromForm(form, "notes")), {
+            activity: fromForm(form, "activity") as Activity,
+          }),
         },
         id,
       );
@@ -893,7 +1026,9 @@ export default function App() {
           label: fromForm(form, "label"),
           due_date: fromForm(form, "due_date"),
           first_purchased_on: optional(fromForm(form, "first_purchased_on")),
-          provider_cost: fromForm(form, "provider_cost") ? Number(fromForm(form, "provider_cost")) : null,
+          provider_cost: fromForm(form, "provider_cost")
+            ? Number(fromForm(form, "provider_cost"))
+            : null,
           client_price: (editor.item as Renewal | undefined)?.client_price ?? 0,
           currency: fromForm(form, "currency"),
           billing_months: Number(fromForm(form, "billing_months")),
@@ -914,7 +1049,9 @@ export default function App() {
         p_paid_on: fromForm(form, "paid_on"),
         p_provider_cost: Number(fromForm(form, "provider_cost")),
         p_client_price: null,
-        p_next_provider_cost: fromForm(form, "next_provider_cost") ? Number(fromForm(form, "next_provider_cost")) : null,
+        p_next_provider_cost: fromForm(form, "next_provider_cost")
+          ? Number(fromForm(form, "next_provider_cost"))
+          : null,
         p_notes: optional(fromForm(form, "notes")),
       });
       setBusy(false);
@@ -924,7 +1061,9 @@ export default function App() {
       }
       await loadData();
       setEditor(null);
-      setToast("Pago guardado en el historial y próximo vencimiento actualizado.");
+      setToast(
+        "Pago guardado en el historial y próximo vencimiento actualizado.",
+      );
     } else if (editor.kind === "pastPayment") {
       const renewal = data.renewals.find((r) => r.id === editor.renewalId);
       if (!renewal) return;
@@ -932,9 +1071,13 @@ export default function App() {
         renewal_id: renewal.id,
         paid_on: fromForm(form, "paid_on"),
         renewal_due_on: null,
-        billing_year: fromForm(form, "billing_year") ? Number(fromForm(form, "billing_year")) : Number(fromForm(form, "paid_on").slice(0, 4)),
+        billing_year: fromForm(form, "billing_year")
+          ? Number(fromForm(form, "billing_year"))
+          : Number(fromForm(form, "paid_on").slice(0, 4)),
         provider_cost: Number(fromForm(form, "provider_cost")),
-        quoted_provider_cost: fromForm(form, "quoted_provider_cost") ? Number(fromForm(form, "quoted_provider_cost")) : null,
+        quoted_provider_cost: fromForm(form, "quoted_provider_cost")
+          ? Number(fromForm(form, "quoted_provider_cost"))
+          : null,
         client_price: null,
         currency: renewal.currency,
         notes: optional(fromForm(form, "notes")),
@@ -942,19 +1085,27 @@ export default function App() {
     } else if (editor.kind === "annualBilling") {
       const year = Number(fromForm(form, "billing_year"));
       const formData = new FormData(form);
-      const selected = billingServices.filter((service) => formData.has(`include_${service}`));
+      const selected = billingServices.filter((service) =>
+        formData.has(`include_${service}`),
+      );
       if (!selected.length) {
         const previous = editor.item as AnnualBilling | undefined;
         if (!previous || previous.cost_breakdown || itemizedCharge(previous)) {
-          setToast("Selecciona al menos un servicio: hosting, dominio o soporte.");
+          setToast(
+            "Selecciona al menos un servicio: hosting, dominio o soporte.",
+          );
           return;
         }
-        await save("client_annual_billing", {
-          billing_year: year,
-          currency: fromForm(form, "currency"),
-          charged_on: optional(fromForm(form, "charged_on")),
-          notes: optional(fromForm(form, "notes")),
-        }, previous.id);
+        await save(
+          "client_annual_billing",
+          {
+            billing_year: year,
+            currency: fromForm(form, "currency"),
+            charged_on: optional(fromForm(form, "charged_on")),
+            notes: optional(fromForm(form, "notes")),
+          },
+          previous.id,
+        );
         return;
       }
       const inputAmount = (name: string) => {
@@ -967,17 +1118,28 @@ export default function App() {
         return;
       }
       const clientCurrency = fromForm(form, "currency") as Currency;
-      const providerCost = (service: "hosting" | "domain"): AnnualProviderCost | null => {
+      const providerCost = (
+        service: "hosting" | "domain",
+      ): AnnualProviderCost | null => {
         if (!selected.includes(service)) return null;
-        const providerCurrency = fromForm(form, `${service}_currency`) as Currency;
-        const previous = (editor.item as AnnualBilling | undefined)?.cost_breakdown?.[service];
+        const providerCurrency = fromForm(
+          form,
+          `${service}_currency`,
+        ) as Currency;
+        const previous = (editor.item as AnnualBilling | undefined)
+          ?.cost_breakdown?.[service];
         const keepPreviousEstimate = previous?.currency === providerCurrency;
         return {
           currency: providerCurrency,
           estimated: keepPreviousEstimate ? previous.estimated : null,
           paid: inputAmount(`${service}_paid`),
-          estimated_client_currency: keepPreviousEstimate ? previous.estimated_client_currency : null,
-          paid_client_currency: providerCurrency === clientCurrency ? null : inputAmount(`${service}_paid_client_currency`),
+          estimated_client_currency: keepPreviousEstimate
+            ? previous.estimated_client_currency
+            : null,
+          paid_client_currency:
+            providerCurrency === clientCurrency
+              ? null
+              : inputAmount(`${service}_paid_client_currency`),
         };
       };
       const breakdown: AnnualCostBreakdown = {
@@ -990,19 +1152,26 @@ export default function App() {
         const cost = breakdown[service];
         if (!cost || cost.currency === clientCurrency) continue;
         if (cost.paid_client_currency !== null && cost.paid === null) {
-          setToast(`En ${service === "hosting" ? "hosting" : "dominio"}, ingresa el costo original antes de su equivalente en ${clientCurrency}.`);
+          setToast(
+            `En ${service === "hosting" ? "hosting" : "dominio"}, ingresa el costo original antes de su equivalente en ${clientCurrency}.`,
+          );
           return;
         }
       }
-      await save("client_annual_billing", {
-        client_id: editor.clientId ?? (editor.item as AnnualBilling).client_id,
-        billing_year: year,
-        currency: clientCurrency,
-        charged_total: chargedTotal,
-        cost_breakdown: breakdown,
-        charged_on: optional(fromForm(form, "charged_on")),
-        notes: optional(fromForm(form, "notes")),
-      }, id);
+      await save(
+        "client_annual_billing",
+        {
+          client_id:
+            editor.clientId ?? (editor.item as AnnualBilling).client_id,
+          billing_year: year,
+          currency: clientCurrency,
+          charged_total: chargedTotal,
+          cost_breakdown: breakdown,
+          charged_on: optional(fromForm(form, "charged_on")),
+          notes: optional(fromForm(form, "notes")),
+        },
+        id,
+      );
     } else if (editor.kind === "credential") {
       const loginUrl = fromForm(form, "login_url");
       if (!isUrl(loginUrl)) {
@@ -1011,7 +1180,7 @@ export default function App() {
       }
       const password = rawFromForm(form, "password");
       if (password && !passphrase) {
-        setToast("Desbloquea la caja fuerte antes de guardar una contraseña.");
+        setToast("Desbloquea los accesos antes de guardar una contraseña.");
         return;
       }
       const encrypted = password
@@ -1051,7 +1220,24 @@ export default function App() {
         id,
       );
     } else if (editor.kind === "event") {
-      await save(
+      if (!fromForm(form, "title")) {
+        setToast("Escribe el objetivo.");
+        return;
+      }
+      const monthly = fromForm(form, "monthly") === "on";
+      const previous = readNotes(
+        (editor.item as CalendarEvent | undefined)?.notes ?? null,
+      );
+      if (
+        previous.months &&
+        !monthly &&
+        !window.confirm(
+          "¿Convertir la serie en un objetivo único y quitar sus repeticiones?",
+        )
+      )
+        return;
+      const date = fromForm(form, "event_date");
+      const saved = await save(
         "calendar_events",
         {
           client_id: optional(clientId),
@@ -1059,22 +1245,36 @@ export default function App() {
           title: fromForm(form, "title"),
           event_date: fromForm(form, "event_date"),
           remind_days: Number(fromForm(form, "remind_days")),
-          notes: optional(fromForm(form, "notes")),
+          notes: encodeNotes(optional(fromForm(form, "notes")), {
+            months: monthly ? (previous.months ?? []) : undefined,
+          }),
           completed:
             (form.elements.namedItem("completed") as HTMLInputElement)
               ?.checked ?? false,
         },
         id,
       );
+      if (
+        saved &&
+        view === "calendar" &&
+        (!id || date !== (editor.item as CalendarEvent).event_date)
+      )
+        selectDate(date);
     }
   }
-
   async function toggleEvent(event: CalendarEvent) {
-    await save("calendar_events", { completed: !event.completed }, event.id);
+    await save("calendar_events", toggleValues(event), event.id);
   }
 
   async function deleteEditorItem() {
-    if (!editor || editor.kind === "vault" || editor.kind === "paid" || editor.kind === "pastPayment" || !editor.item?.id) return;
+    if (
+      !editor ||
+      editor.kind === "vault" ||
+      editor.kind === "paid" ||
+      editor.kind === "pastPayment" ||
+      !editor.item?.id
+    )
+      return;
     const tables = {
       client: "clients",
       renewal: "renewals",
@@ -1087,13 +1287,28 @@ export default function App() {
       await remove(
         tables[editor.kind],
         editor.item.id,
-        editor.kind === "credential" ? "este acceso" : "este registro",
+        editor.kind === "event" &&
+          readNotes((editor.item as CalendarEvent).notes).months
+          ? "toda la serie mensual"
+          : editor.kind === "credential"
+            ? "este acceso"
+            : "este registro",
       )
     )
       setEditor(null);
   }
 
   function openView(next: View) {
+    setClientView("menu");
+    setIndustryFilter("");
+    setQuery("");
+    setOnlyActive(false);
+    setShowAlerts(false);
+    setPassphrase("");
+    setRevealed({});
+    if (next === "calendar") selectDate(today());
+    if (next === "finances") setYear(new Date().getFullYear());
+    window.scrollTo(0, 0);
     setView(next);
     setMobileOpen(false);
     setProfileOpen(false);
@@ -1101,8 +1316,15 @@ export default function App() {
   }
   function shiftMonth(direction: number) {
     const d = new Date(year, month + direction, 1);
-    setMonth(d.getMonth());
-    setYear(d.getFullYear());
+    selectDate(
+      d.getMonth() === new Date().getMonth() &&
+        d.getFullYear() === new Date().getFullYear()
+        ? today()
+        : d.getFullYear() +
+            "-" +
+            String(d.getMonth() + 1).padStart(2, "0") +
+            "-01",
+    );
   }
 
   if (!configured && !import.meta.env.DEV)
@@ -1131,14 +1353,27 @@ export default function App() {
             <form onSubmit={setAccountPassword}>
               <label>
                 Nueva contraseña
-                <input name="password" type="password" minLength={8} required autoComplete="new-password" />
+                <input
+                  name="password"
+                  type="password"
+                  minLength={8}
+                  required
+                  autoComplete="new-password"
+                />
               </label>
               <label>
                 Repetir contraseña
-                <input name="confirmation" type="password" minLength={8} required autoComplete="new-password" />
+                <input
+                  name="confirmation"
+                  type="password"
+                  minLength={8}
+                  required
+                  autoComplete="new-password"
+                />
               </label>
               <button className="button primary full" disabled={busy}>
-                {busy ? "Guardando…" : "Guardar contraseña"} <ArrowRight size={17} />
+                {busy ? "Guardando…" : "Guardar contraseña"}{" "}
+                <ArrowRight size={17} />
               </button>
             </form>
           </div>
@@ -1180,10 +1415,22 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => setShowLoginPassword((shown) => !shown)}
-                    aria-label={showLoginPassword ? "Ocultar contraseña" : "Mostrar contraseña"}
-                    title={showLoginPassword ? "Ocultar contraseña" : "Mostrar contraseña"}
+                    aria-label={
+                      showLoginPassword
+                        ? "Ocultar contraseña"
+                        : "Mostrar contraseña"
+                    }
+                    title={
+                      showLoginPassword
+                        ? "Ocultar contraseña"
+                        : "Mostrar contraseña"
+                    }
                   >
-                    {showLoginPassword ? <EyeOff size={19} /> : <Eye size={19} />}
+                    {showLoginPassword ? (
+                      <EyeOff size={19} />
+                    ) : (
+                      <Eye size={19} />
+                    )}
                   </button>
                 </span>
               </label>
@@ -1201,10 +1448,13 @@ export default function App() {
             </button>
             {recoverySent && (
               <p className="login-recovery-note" role="status">
-                Revisa tu correo. Abre el enlace más reciente para definir una contraseña nueva.
+                Revisa tu correo. Abre el enlace más reciente para definir una
+                contraseña nueva.
               </p>
             )}
-            <span className="login-foot"><ShieldCheck size={16} /> Acceso privado para tu cuenta.</span>
+            <span className="login-foot">
+              <ShieldCheck size={16} /> Acceso privado para tu cuenta.
+            </span>
           </div>
         </div>
         {toast && <div className="toast">{toast}</div>}
@@ -1247,35 +1497,10 @@ export default function App() {
             >
               <item.icon size={19} strokeWidth={1.8} />
               {item.label}
-              {item.id === "payments" &&
-                alerts.filter((a) => a.type === "renewal").length > 0 && (
-                  <span className="nav-count">
-                    {alerts.filter((a) => a.type === "renewal").length}
-                  </span>
-                )}
             </button>
           ))}
         </nav>
         <div className="sidebar-bottom">
-          <div className="sidebar-security">
-            <LockKeyhole size={17} />
-            <div>
-              <strong>Caja fuerte</strong>
-              <span>{passphrase ? "Desbloqueada" : "Bloqueada"}</span>
-            </div>
-            <button
-              className="text-icon"
-              onClick={() =>
-                passphrase
-                  ? (setPassphrase(""),
-                    setRevealed({}),
-                    setToast("Caja fuerte bloqueada"))
-                  : setEditor({ kind: "vault" })
-              }
-            >
-              {passphrase ? "Bloquear" : "Abrir"}
-            </button>
-          </div>
           <div className="profile-area">
             <div className="sidebar-profile">
               <button
@@ -1298,7 +1523,8 @@ export default function App() {
             {profileOpen && (
               <div className="profile-menu">
                 <button onClick={() => avatarInput.current?.click()}>
-                  <ImagePlus size={15} /> {avatar ? "Cambiar foto" : "Subir foto"}
+                  <ImagePlus size={15} />{" "}
+                  {avatar ? "Cambiar foto" : "Subir foto"}
                 </button>
                 {avatar && (
                   <button onClick={() => void saveAvatar(null)} disabled={busy}>
@@ -1319,7 +1545,11 @@ export default function App() {
               className="logout-button"
               onClick={() => void signOut()}
               disabled={busy || !session}
-              title={session ? "Cerrar sesión" : "Disponible después de iniciar sesión"}
+              title={
+                session
+                  ? "Cerrar sesión"
+                  : "Disponible después de iniciar sesión"
+              }
             >
               <LogOut size={16} /> Cerrar sesión
             </button>
@@ -1368,7 +1598,10 @@ export default function App() {
             <button
               className={`notification-button ${alerts.length ? "has-alerts" : ""}`}
               title="Ver avisos"
-              onClick={() => openView("overview")}
+              onClick={() => {
+                openView("calendar");
+                setShowAlerts(true);
+              }}
             >
               <Bell size={19} />
               {alerts.length > 0 && <i />}
@@ -1377,722 +1610,711 @@ export default function App() {
         </header>
         <div className="page-content">
           {view === "overview" && (
-            <>
-              <div className="hero-head">
-                <div>
-                  <span className="eyebrow">PANEL GENERAL</span>
-                  <h1>
-                    {titleByView[view]}
-                    <span className="period">.</span>
-                  </h1>
-                  <p>Una vista clara de tus clientes, compromisos y números.</p>
-                </div>
+            <div className="work-home">
+              <div className="work-pair">
                 <button
-                  className="button primary"
-                  onClick={() => setEditor({ kind: "client" })}
+                  className="panel work-stat"
+                  onClick={() => {
+                    openView("clients");
+                    setClientView("registered");
+                    setOnlyActive(true);
+                  }}
                 >
-                  <Plus size={17} /> Nuevo cliente
+                  <span>
+                    <UsersRound size={19} />
+                    Clientes activos
+                    <ArrowUpRight size={17} />
+                  </span>
+                  <strong>{activeIds.size}</strong>
+                </button>
+                <div
+                  className="panel work-stat income-card"
+                  title="Ingresos de Finanzas y cobros anuales menos los costos de hosting y dominio. Cada moneda se muestra por separado."
+                >
+                  <span>
+                    <Wallet size={19} />
+                    Ingresos netos · {prettyDate(day, { month: "long" })}
+                  </span>
+                  <strong>
+                    {money(net.PEN)}
+                    {net.USD !== 0 && <small> + {money(net.USD, "USD")}</small>}
+                  </strong>
+                  {!!net.pending && (
+                    <small>
+                      {net.pending} cobro(s) sin incluir. Revisa las fechas y
+                      los costos anuales.
+                    </small>
+                  )}
+                </div>
+              </div>
+              {dayList(day, currentEvents)}
+              <button
+                className="work-back"
+                onClick={() => openView("calendar")}
+              >
+                <CalendarDays size={16} />
+                Ver calendario completo
+                <ArrowRight size={15} />
+              </button>
+            </div>
+          )}
+          {view === "invitations" && (
+            <InvitationManager clients={data.clients} />
+          )}
+          {view === "clients" &&
+            (clientView === "menu" ? (
+              <div className="work-pair">
+                <button
+                  className="panel entry-card"
+                  onClick={() => setClientView("crm")}
+                >
+                  <BriefcaseBusiness />
+                  <strong>Ingresar a CRM de prospectos</strong>
+                  <span>Oportunidades y seguimientos</span>
+                  <ArrowRight />
+                </button>
+                <button
+                  className="panel entry-card"
+                  onClick={() => setClientView("registered")}
+                >
+                  <UsersRound />
+                  <strong>Ingresar a clientes registrados</strong>
+                  <span>
+                    {data.clients.length} clientes · {activeIds.size} activos
+                  </span>
+                  <ArrowRight />
                 </button>
               </div>
-              <div className="stats-grid">
-                <div className="stat-card">
-                  <div className="stat-top">
-                    <span>Clientes activos</span>
-                    <div className="stat-icon lilac">
-                      <UsersRound size={20} />
-                    </div>
-                  </div>
-                  <strong>
-                    {data.clients.length.toString().padStart(2, "0")}
-                  </strong>
-                  <small>Empresas en tu cartera</small>
-                </div>
-                <div className="stat-card">
-                  <div className="stat-top">
-                    <span>Por atender</span>
-                    <div className="stat-icon amber">
-                      <Bell size={20} />
-                    </div>
-                  </div>
-                  <strong>{alerts.length.toString().padStart(2, "0")}</strong>
-                  <small>Vencimientos y entregas</small>
-                </div>
-                <div className="stat-card">
-                  <div className="stat-top">
-                    <span>Cobrado a clientes este año</span>
-                    <div className="stat-icon blue">
-                      <ArrowUpRight size={20} />
-                    </div>
-                  </div>
-                  <strong>{money(chargedThisYear("PEN"))}</strong>
-                  <small>
-                    Solo totales anuales registrados
-                    {hasUsd ? ` · + ${money(chargedThisYear("USD"), "USD")}` : ""}
-                  </small>
-                </div>
-                <div className="stat-card">
-                  <div className="stat-top">
-                    <span>Pagado a proveedores este año</span>
-                    <div className="stat-icon mint">
-                      <Wallet size={20} />
-                    </div>
-                  </div>
-                  <strong>{money(providerPaidThisYear("PEN"))}</strong>
-                  <small>
-                    Pagos registrados de hosting y dominio
-                    {hasUsd ? ` · + ${money(providerPaidThisYear("USD"), "USD")}` : ""}
-                  </small>
-                </div>
-              </div>
-              <div className="overview-grid">
-                <section className="panel">
-                  <SectionHeading
-                    eyebrow="PRÓXIMOS 30 DÍAS"
-                    title="Necesita tu atención"
-                    action={
-                      <button
-                        className="link-button"
-                        onClick={() => openView("payments")}
-                      >
-                        Ver vencimientos <ArrowRight size={16} />
-                      </button>
-                    }
+            ) : (
+              <>
+                <button
+                  className="work-back"
+                  onClick={() => {
+                    if (selectedClient) {
+                      setSelectedClientId(null);
+                      setRevealed({});
+                      setPassphrase("");
+                    } else openView("clients");
+                  }}
+                >
+                  <ChevronLeft size={16} />
+                  {selectedClient ? "Clientes registrados" : "Clientes"}
+                </button>
+                {clientView === "crm" ? (
+                  <Prospects
+                    key={session?.user.id ?? "preview"}
+                    owner={session?.user.id}
                   />
-                  {alerts.length ? (
-                    <div className="attention-list">
-                      {alerts.slice(0, 6).map((alert) => (
-                        <div
-                          className="attention-row"
-                          key={`${alert.type}-${alert.id}`}
-                        >
-                          <div
-                            className={`attention-icon ${alert.type === "renewal" ? "orange" : "purple"}`}
-                          >
-                            {alert.type === "renewal" ? (
-                              <Globe2 size={18} />
-                            ) : (
-                              <CalendarDays size={18} />
-                            )}
-                          </div>
-                          <div className="attention-main">
-                            <strong>{alert.title}</strong>
-                            <span>{prettyDate(alert.date)}</span>
-                          </div>
-                          <Badge tone={alert.days <= 0 ? "danger" : "warning"}>
-                            {statusOf(alert.date).label}
-                          </Badge>
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <Empty
-                      icon={CheckCircle2}
-                      title="Todo al día"
-                      text="No tienes vencimientos ni entregas urgentes."
-                    />
-                  )}
-                </section>
-              </div>
-              <section className="panel recent-panel">
-                <SectionHeading
-                  eyebrow="CARTERA"
-                  title="Tus clientes"
-                  action={
-                    <button
-                      className="link-button"
-                      onClick={() => openView("clients")}
-                    >
-                      Ver todos <ArrowRight size={16} />
-                    </button>
-                  }
-                />
-                {data.clients.length ? (
-                  <div className="client-strip">
-                    {data.clients.slice(0, 4).map((client) => (
-                      <button
-                        className="client-mini"
-                        key={client.id}
-                        onClick={() => {
-                          setSelectedClientId(client.id);
-                          setView("clients");
-                        }}
-                      >
-                        <div className="company-avatar">
-                          {client.company_name.slice(0, 2).toUpperCase()}
-                        </div>
-                        <div>
-                          <strong>{client.company_name}</strong>
-                          <span>{client.contact_name || "Sin contacto"}</span>
-                        </div>
-                        <ArrowUpRight size={16} />
-                      </button>
-                    ))}
-                  </div>
-                ) : (
-                  <Empty
-                    icon={UsersRound}
-                    title="Tu cartera comienza aquí"
-                    text="Registra tu primer cliente y organiza todos sus datos."
-                    action={
+                ) : !selectedClient ? (
+                  <>
+                    <div className="page-head">
+                      <h1>Clientes registrados</h1>
                       <button
                         className="button primary"
                         onClick={() => setEditor({ kind: "client" })}
                       >
-                        <Plus size={16} /> Agregar cliente
+                        <Plus size={17} /> Nuevo cliente
                       </button>
-                    }
-                  />
-                )}
-              </section>
-            </>
-          )}
-          {view === "invitations" && <InvitationManager clients={data.clients} />}
-          {view === "clients" && (
-            <>
-              <div className="page-head">
-                <div>
-                  <span className="eyebrow">TU CARTERA</span>
-                  <h1>
-                    Clientes<span className="period">.</span>
-                  </h1>
-                  <p>Todos sus datos, servicios y accesos en un solo lugar.</p>
-                </div>
-                <button
-                  className="button primary"
-                  onClick={() => setEditor({ kind: "client" })}
-                >
-                  <Plus size={17} /> Nuevo cliente
-                </button>
-              </div>
-              <Prospects key={session?.user.id ?? "preview"} owner={session?.user.id} />
-              <div className="clients-layout">
-                <section className="panel client-list-panel">
-                  <div className="list-toolbar">
-                    <div className="search-field">
-                      <Search size={18} />
-                      <input
-                        value={query}
-                        onChange={(e) => setQuery(e.target.value)}
-                        placeholder="Buscar cliente o empresa…"
+                    </div>
+                    <section className="panel directory">
+                      <div className="list-toolbar">
+                        <label className="search-field">
+                          <Search size={17} />
+                          <input
+                            type="search"
+                            placeholder="Empresa, contacto, teléfono o RUC"
+                            value={query}
+                            onChange={(e) => setQuery(e.target.value)}
+                          />
+                        </label>
+                        <select
+                          aria-label="Filtrar por rubro"
+                          value={industryFilter}
+                          onChange={(e) => setIndustryFilter(e.target.value)}
+                        >
+                          <option value="">Todos los rubros</option>
+                          {rubros.map((r) => (
+                            <option key={r}>{r}</option>
+                          ))}
+                        </select>
+                        <label className="active-filter">
+                          <input
+                            type="checkbox"
+                            checked={onlyActive}
+                            onChange={(e) => setOnlyActive(e.target.checked)}
+                          />
+                          Solo activos
+                        </label>
+                      </div>
+                      <div className="client-list">
+                        {filtered.map((client) => (
+                          <button
+                            className="client-row"
+                            key={client.id}
+                            onClick={() => {
+                              setSelectedClientId(client.id);
+                              window.scrollTo(0, 0);
+                            }}
+                          >
+                            <div className="company-avatar">
+                              {client.company_name.slice(0, 2).toUpperCase()}
+                            </div>
+                            <div className="client-row-main">
+                              <strong>{client.company_name}</strong>
+                              <span>
+                                {[client.contact_name, client.phone]
+                                  .filter(Boolean)
+                                  .join(" · ") || client.industry}
+                              </span>
+                            </div>
+                            <span className="row-sector">
+                              {client.industry}
+                            </span>
+                            <span
+                              className={
+                                activeIds.has(client.id)
+                                  ? "active-mark"
+                                  : "past-mark"
+                              }
+                            >
+                              {activeIds.has(client.id) ? "Activo" : "Inactivo"}
+                            </span>
+                            <ChevronRight size={16} />
+                          </button>
+                        ))}
+                      </div>
+                      {!filtered.length && (
+                        <Empty
+                          icon={UsersRound}
+                          title="Sin clientes para mostrar"
+                          text="Revisa los filtros o agrega un nuevo cliente."
+                        />
+                      )}
+                    </section>
+                  </>
+                ) : (
+                  <section
+                    className="panel detail-panel client-sheet"
+                    key={selectedClient.id}
+                  >
+                    <div className="detail-head">
+                      <div className="company-avatar large">
+                        {selectedClient.company_name.slice(0, 2).toUpperCase()}
+                      </div>
+                      <div>
+                        <span className="eyebrow">FICHA DEL CLIENTE</span>
+                        <h2>{selectedClient.company_name}</h2>
+                        <span>
+                          {[
+                            selectedClient.legal_name,
+                            activeIds.has(selectedClient.id)
+                              ? "Activo"
+                              : "Inactivo",
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </span>
+                      </div>
+                      <button
+                        className="icon-button"
+                        title="Editar cliente"
+                        onClick={() =>
+                          setEditor({ kind: "client", item: selectedClient })
+                        }
+                      >
+                        <Pencil size={18} />
+                      </button>
+                    </div>
+                    <div className="due-strip">
+                      {(["hosting", "domain"] as const).map((kind) => {
+                        const items = renewalsSorted.filter(
+                          (r) =>
+                            r.client_id === selectedClient.id &&
+                            r.kind === kind,
+                        );
+                        return items.length ? (
+                          items.map((r) => (
+                            <strong key={r.id}>
+                              {items.length > 1 ? r.label : kindLabel[kind]} ·{" "}
+                              {r.due_date < day ? "Venció el" : "Vence el"}{" "}
+                              {prettyDate(r.due_date)}
+                            </strong>
+                          ))
+                        ) : (
+                          <span key={kind}>{kindLabel[kind]} sin fecha</span>
+                        );
+                      })}
+                    </div>
+                    <div className="detail-info">
+                      <Info
+                        label="Contacto"
+                        value={selectedClient.contact_name}
+                        onCopy={copyText}
+                      />
+                      <Info
+                        label="Teléfono"
+                        value={selectedClient.phone}
+                        onCopy={copyText}
+                        link={
+                          selectedClient.phone
+                            ? `tel:${selectedClient.phone}`
+                            : undefined
+                        }
+                      />
+                      <Info
+                        label="Correo"
+                        value={selectedClient.email}
+                        onCopy={copyText}
+                        link={
+                          selectedClient.email
+                            ? `mailto:${selectedClient.email}`
+                            : undefined
+                        }
+                      />
+                      <Info
+                        label="RUC"
+                        value={selectedClient.tax_id}
+                        onCopy={copyText}
+                      />
+                      <Info
+                        label="Rubro"
+                        value={selectedClient.industry}
+                        onCopy={copyText}
+                      />
+                      <Info
+                        label="Página web"
+                        value={selectedClient.website}
+                        onCopy={copyText}
+                        link={
+                          selectedClient.website
+                            ? hrefFor(selectedClient.website)
+                            : undefined
+                        }
                       />
                     </div>
-                    <span>{data.clients.length} clientes</span>
-                  </div>
-                  {data.clients.filter((c) =>
-                    `${c.company_name} ${c.contact_name ?? ""} ${c.legal_name ?? ""}`
-                      .toLowerCase()
-                      .includes(query.toLowerCase()),
-                  ).length ? (
-                    <div className="client-list">
-                      {data.clients
-                        .filter((c) =>
-                          `${c.company_name} ${c.contact_name ?? ""} ${c.legal_name ?? ""}`
-                            .toLowerCase()
-                            .includes(query.toLowerCase()),
-                        )
-                        .map((client) => {
-                          const next = renewalsSorted.find(
-                            (r) => r.client_id === client.id,
-                          );
-                          return (
-                            <button
-                              className={`client-row ${selectedClientId === client.id ? "selected" : ""}`}
-                              key={client.id}
-                              onClick={() => setSelectedClientId(client.id)}
-                            >
-                              <div className="company-avatar">
-                                {client.company_name.slice(0, 2).toUpperCase()}
-                              </div>
-                              <div className="client-row-main">
-                                <strong>{client.company_name}</strong>
-                                <span>
-                                  {client.contact_name || "Sin contacto"}
-                                </span>
-                              </div>
-                              {next && (
-                                <span className="client-row-date">
-                                  {prettyDate(next.due_date, {
-                                    day: "numeric",
-                                    month: "short",
-                                  })}
-                                </span>
-                              )}
-                              <ArrowRight size={17} />
-                            </button>
-                          );
-                        })}
-                    </div>
-                  ) : (
-                    <Empty
-                      icon={UsersRound}
-                      title={query ? "Sin resultados" : "Aún no hay clientes"}
-                      text={
-                        query
-                          ? "Prueba con otro nombre."
-                          : "Agrega tu primer cliente para comenzar."
-                      }
-                    />
-                  )}
-                </section>
-                <section className="panel detail-panel">
-                  {selectedClient ? (
-                    <>
-                      <div className="detail-head">
-                        <div className="company-avatar large">
-                          {selectedClient.company_name
-                            .slice(0, 2)
-                            .toUpperCase()}
-                        </div>
-                        <div>
-                          <span className="eyebrow">FICHA DEL CLIENTE</span>
-                          <h2>{selectedClient.company_name}</h2>
-                          <span>
-                            {selectedClient.legal_name || "Sin razón social"}
-                          </span>
-                        </div>
+                    {readNotes(selectedClient.notes).notes && (
+                      <p className="detail-note">
+                        {readNotes(selectedClient.notes).notes}
+                      </p>
+                    )}
+                    <details>
+                      <summary>Servicios y vencimientos</summary>
+                      <div className="detail-section-head">
                         <button
-                          className="icon-button"
-                          title="Editar cliente"
+                          className="small-add"
                           onClick={() =>
-                            setEditor({ kind: "client", item: selectedClient })
+                            setEditor({
+                              kind: "renewal",
+                              clientId: selectedClient.id,
+                            })
                           }
                         >
-                          <Pencil size={18} />
+                          <Plus size={15} /> Agregar
                         </button>
                       </div>
-                      <div className="detail-info">
-                        <Info
-                          label="Contacto"
-                          value={selectedClient.contact_name}
-                          onCopy={copyText}
-                        />
-                        <Info
-                          label="Teléfono"
-                          value={selectedClient.phone}
-                          onCopy={copyText}
-                          link={
-                            selectedClient.phone
-                              ? `tel:${selectedClient.phone}`
-                              : undefined
-                          }
-                        />
-                        <Info
-                          label="Correo"
-                          value={selectedClient.email}
-                          onCopy={copyText}
-                          link={
-                            selectedClient.email
-                              ? `mailto:${selectedClient.email}`
-                              : undefined
-                          }
-                        />
-                        <Info label="RUC" value={selectedClient.tax_id} onCopy={copyText} />
-                        <Info label="Rubro" value={selectedClient.industry} onCopy={copyText} />
-                        <Info
-                          label="Página web"
-                          value={selectedClient.website}
-                          onCopy={copyText}
-                          link={selectedClient.website ? hrefFor(selectedClient.website) : undefined}
-                        />
-                      </div>
-                      {selectedClient.notes && (
-                        <p className="detail-note">{selectedClient.notes}</p>
-                      )}
-                      <div className="detail-section">
-                        <div className="detail-section-head">
-                          <h3>Servicios y vencimientos</h3>
-                          <button
-                            className="small-add"
-                            onClick={() =>
-                              setEditor({
-                                kind: "renewal",
-                                clientId: selectedClient.id,
-                              })
-                            }
-                          >
-                            <Plus size={15} /> Agregar
-                          </button>
-                        </div>
-                        <AnnualLedger
-                          renewals={selectedRenewals}
-                          payments={data.renewalPayments.filter((payment) => selectedRenewals.some((renewal) => renewal.id === payment.renewal_id))}
-                          billing={data.annualBilling.filter((item) => item.client_id === selectedClient.id)}
-                          onEdit={(year, item) => setEditor({ kind: "annualBilling", item, clientId: selectedClient.id, billingYear: year })}
-                        />
-                        {data.renewals.filter(
-                          (r) => r.client_id === selectedClient.id,
-                        ).length ? (
-                          data.renewals
-                            .filter((r) => r.client_id === selectedClient.id)
-                            .sort((a, b) =>
-                              a.due_date.localeCompare(b.due_date),
-                            )
-                            .map((renewal) => {
-                              const history = data.renewalPayments.filter((payment) => payment.renewal_id === renewal.id);
-                              return <div className="service-card" key={renewal.id}>
+
+                      {data.renewals.filter(
+                        (r) => r.client_id === selectedClient.id,
+                      ).length ? (
+                        data.renewals
+                          .filter((r) => r.client_id === selectedClient.id)
+                          .sort((a, b) => a.due_date.localeCompare(b.due_date))
+                          .map((renewal) => {
+                            const history = data.renewalPayments.filter(
+                              (payment) => payment.renewal_id === renewal.id,
+                            );
+                            return (
+                              <div className="service-card" key={renewal.id}>
                                 <div className="detail-item">
-                                  <div className="service-icon"><Globe2 size={17} /></div>
+                                  <div className="service-icon">
+                                    <Globe2 size={17} />
+                                  </div>
                                   <div>
                                     <strong>{renewal.label}</strong>
                                     <span>{kindLabel[renewal.kind]}</span>
                                   </div>
-                                  <button className="icon-button" title="Editar servicio" onClick={() => setEditor({ kind: "renewal", item: renewal })}><Pencil size={16} /></button>
-                                </div>
-                                <div className="service-dates">
-                                  <span>Primera compra: <strong>{renewal.first_purchased_on ? prettyDate(renewal.first_purchased_on) : "Sin registrar"}</strong></span>
-                                  <span>Próximo vencimiento: <strong>{prettyDate(renewal.due_date)}</strong></span>
-                                </div>
-                                {renewal.notes && <p className="service-note"><strong>Observaciones:</strong> {renewal.notes}</p>}
-                                <button className="button subtle small service-paid-button" onClick={() => markPaid(renewal)}><Check size={14} /> Registrar pago actual</button>
-                                <div className="service-history-head">
-                                  <strong>Historial de pagos ({history.length})</strong>
-                                  <button className="small-add" onClick={() => setEditor({ kind: "pastPayment", renewalId: renewal.id })}><Plus size={14} /> Agregar pago anterior</button>
-                                </div>
-                                {history.length ? history.map((payment) => <div className="service-payment" key={payment.id}>
-                                  <span>Año {payment.billing_year ?? payment.paid_on.slice(0, 4)} · pago del {prettyDate(payment.paid_on)}</span>
-                                  <span>Pagado al proveedor: {money(Number(payment.provider_cost), payment.currency)}</span>
-                                  {payment.quoted_provider_cost !== null && <span>Estimado para ese año: {money(Number(payment.quoted_provider_cost), payment.currency)}</span>}
-                                  {payment.client_price !== null && <span>Cobro asociado a este servicio (registro anterior): {money(Number(payment.client_price), payment.currency)}</span>}
-                                  {payment.notes && <small>{payment.notes}</small>}
-                                </div>) : <p className="muted-small">Aún no hay pagos en el historial. Puedes agregar los años anteriores sin alterar el próximo vencimiento.</p>}
-                              </div>;
-                            })
-                        ) : (
-                          <p className="muted-small">
-                            Aún no hay servicios registrados.
-                          </p>
-                        )}
-                      </div>
-                      <div className="detail-section">
-                        <div className="detail-section-head">
-                          <h3>Accesos</h3>
-                          <button
-                            className="small-add"
-                            onClick={() =>
-                              setEditor({
-                                kind: "credential",
-                                clientId: selectedClient.id,
-                              })
-                            }
-                          >
-                            <Plus size={15} /> Agregar
-                          </button>
-                        </div>
-                        {data.credentials.filter(
-                          (c) => c.client_id === selectedClient.id,
-                        ).length ? (
-                          data.credentials
-                            .filter((c) => c.client_id === selectedClient.id)
-                            .sort((first, second) => credentialPriority(first.service) - credentialPriority(second.service))
-                            .map((credential) => (
-                              <div
-                                className="credential-item"
-                                key={credential.id}
-                              >
-                                <div className="credential-title">
-                                  <LockKeyhole size={17} />
-                                  <strong>{credential.service}</strong>
-                                  <button
-                                    className="icon-button copy-button"
-                                    title="Copiar nombre del servicio"
-                                    aria-label="Copiar nombre del servicio"
-                                    onClick={() => void copyText(credential.service, "Servicio")}
-                                  >
-                                    <Copy size={15} />
-                                  </button>
                                   <button
                                     className="icon-button"
-                                    title="Editar acceso"
+                                    title="Editar servicio"
                                     onClick={() =>
                                       setEditor({
-                                        kind: "credential",
-                                        item: credential,
+                                        kind: "renewal",
+                                        item: renewal,
                                       })
                                     }
                                   >
-                                    <Pencil size={15} />
+                                    <Pencil size={16} />
                                   </button>
                                 </div>
-                                {credential.login_email && (
-                                  <div className="credential-field">
-                                    <span>Correo: <strong>{credential.login_email}</strong></span>
-                                    <button className="icon-button copy-button" title="Copiar correo" aria-label="Copiar correo" onClick={() => void copyText(credential.login_email!, "Correo")}>
-                                      <Copy size={15} />
-                                    </button>
-                                  </div>
-                                )}
-                                {credential.username && (
-                                  <div className="credential-field">
-                                    <span>Usuario: <strong>{credential.username}</strong></span>
-                                    <button className="icon-button copy-button" title="Copiar usuario" aria-label="Copiar usuario" onClick={() => void copyText(credential.username!, "Usuario")}>
-                                      <Copy size={15} />
-                                    </button>
-                                  </div>
-                                )}
-                                <div className="secret-row">
+                                <div className="service-dates">
                                   <span>
-                                    Contraseña:{" "}
-                                    {revealed[credential.id] ? (
-                                      <code>{revealed[credential.id]}</code>
-                                    ) : (
-                                      "••••••••"
-                                    )}
+                                    Primera compra:{" "}
+                                    <strong>
+                                      {renewal.first_purchased_on
+                                        ? prettyDate(renewal.first_purchased_on)
+                                        : "Sin registrar"}
+                                    </strong>
                                   </span>
+                                  <span>
+                                    Próximo vencimiento:{" "}
+                                    <strong>
+                                      {prettyDate(renewal.due_date)}
+                                    </strong>
+                                  </span>
+                                </div>
+                                {renewal.notes && (
+                                  <p className="service-note">
+                                    <strong>Observaciones:</strong>{" "}
+                                    {renewal.notes}
+                                  </p>
+                                )}
+                                <button
+                                  className="button subtle small service-paid-button"
+                                  onClick={() => markPaid(renewal)}
+                                >
+                                  <Check size={14} /> Registrar pago actual
+                                </button>
+                                <div className="service-history-head">
+                                  <strong>
+                                    Historial de pagos ({history.length})
+                                  </strong>
                                   <button
-                                    className="icon-button"
-                                    title={
-                                      revealed[credential.id]
-                                        ? "Ocultar"
-                                        : "Mostrar"
+                                    className="small-add"
+                                    onClick={() =>
+                                      setEditor({
+                                        kind: "pastPayment",
+                                        renewalId: renewal.id,
+                                      })
                                     }
-                                    onClick={() => void reveal(credential)}
                                   >
-                                    {revealed[credential.id] ? (
-                                      <EyeOff size={16} />
-                                    ) : (
-                                      <Eye size={16} />
-                                    )}
-                                  </button>
-                                  <button
-                                    className="icon-button copy-button"
-                                    title="Copiar contraseña"
-                                    aria-label="Copiar contraseña"
-                                    onClick={() => void copyPassword(credential)}
-                                  >
-                                    <Copy size={16} />
+                                    <Plus size={14} /> Agregar pago anterior
                                   </button>
                                 </div>
-                                {credential.login_url && (
-                                  <div className="credential-field credential-link">
-                                    <a href={credential.login_url} target="_blank" rel="noreferrer">
-                                      {credential.login_url} <ExternalLink size={14} />
-                                    </a>
-                                    <button className="icon-button copy-button" title="Copiar enlace" aria-label="Copiar enlace" onClick={() => void copyText(credential.login_url!, "Enlace")}>
-                                      <Copy size={15} />
-                                    </button>
-                                  </div>
+                                {history.length ? (
+                                  history.map((payment) => (
+                                    <div
+                                      className="service-payment"
+                                      key={payment.id}
+                                    >
+                                      <span>
+                                        Año{" "}
+                                        {payment.billing_year ??
+                                          payment.paid_on.slice(0, 4)}{" "}
+                                        · pago del {prettyDate(payment.paid_on)}
+                                      </span>
+                                      <span>
+                                        Pagado al proveedor:{" "}
+                                        {money(
+                                          Number(payment.provider_cost),
+                                          payment.currency,
+                                        )}
+                                      </span>
+                                      {payment.quoted_provider_cost !==
+                                        null && (
+                                        <span>
+                                          Estimado para ese año:{" "}
+                                          {money(
+                                            Number(
+                                              payment.quoted_provider_cost,
+                                            ),
+                                            payment.currency,
+                                          )}
+                                        </span>
+                                      )}
+                                      {payment.client_price !== null && (
+                                        <span>
+                                          Cobro asociado a este servicio
+                                          (registro anterior):{" "}
+                                          {money(
+                                            Number(payment.client_price),
+                                            payment.currency,
+                                          )}
+                                        </span>
+                                      )}
+                                      {payment.notes && (
+                                        <small>{payment.notes}</small>
+                                      )}
+                                    </div>
+                                  ))
+                                ) : (
+                                  <p className="muted-small">
+                                    Aún no hay pagos en el historial. Puedes
+                                    agregar los años anteriores sin alterar el
+                                    próximo vencimiento.
+                                  </p>
                                 )}
                               </div>
-                            ))
-                        ) : (
-                          <p className="muted-small">
-                            Aún no hay accesos guardados.
-                          </p>
+                            );
+                          })
+                      ) : (
+                        <p className="muted-small">
+                          Aún no hay servicios registrados.
+                        </p>
+                      )}
+                    </details>
+                    <details>
+                      <summary>Cobros y costos por año</summary>{" "}
+                      <AnnualLedger
+                        renewals={selectedRenewals}
+                        payments={data.renewalPayments.filter((payment) =>
+                          selectedRenewals.some(
+                            (renewal) => renewal.id === payment.renewal_id,
+                          ),
                         )}
-                      </div>
+                        billing={data.annualBilling.filter(
+                          (item) => item.client_id === selectedClient.id,
+                        )}
+                        onEdit={(year, item) =>
+                          setEditor({
+                            kind: "annualBilling",
+                            item,
+                            clientId: selectedClient.id,
+                            billingYear: year,
+                          })
+                        }
+                      />
+                    </details>
+                    <details>
+                      <summary>Plan de hosting</summary>
+                      {selectedRenewals
+                        .filter((r) => r.kind === "hosting")
+                        .map((r) => (
+                          <div className="plan-line" key={r.id}>
+                            <div>
+                              <strong>{r.label}</strong>
+                              <p>
+                                {r.billing_months} meses ·{" "}
+                                {r.provider_cost == null
+                                  ? "Costo sin registrar"
+                                  : money(r.provider_cost, r.currency)}
+                              </p>
+                              {r.notes}
+                            </div>
+                            <button
+                              className="icon-button"
+                              title="Editar plan"
+                              onClick={() =>
+                                setEditor({ kind: "renewal", item: r })
+                              }
+                            >
+                              <Pencil size={16} />
+                            </button>
+                          </div>
+                        ))}
                       <button
-                        className="delete-link"
+                        className="small-add"
                         onClick={() =>
-                          void remove(
-                            "clients",
-                            selectedClient.id,
-                            `el cliente ${selectedClient.company_name} y todos sus datos`,
-                          )
+                          setEditor({
+                            kind: "renewal",
+                            clientId: selectedClient.id,
+                          })
                         }
                       >
-                        <Trash2 size={15} /> Eliminar cliente
+                        <Plus size={15} />
+                        Agregar plan
                       </button>
-                    </>
-                  ) : (
-                    <Empty
-                      icon={BriefcaseBusiness}
-                      title="Selecciona un cliente"
-                      text="Aquí verás sus datos, vencimientos y accesos."
-                    />
-                  )}
-                </section>
-              </div>
-            </>
-          )}
-          {view === "payments" && (
-            <>
-              <div className="page-head">
-                <div>
-                  <span className="eyebrow">CONTROL DE SERVICIOS</span>
-                  <h1>
-                    Vencimientos<span className="period">.</span>
-                  </h1>
-                  <p>
-                    Prioriza pagos de hosting, dominio y soporte antes de su
-                    fecha límite.
-                  </p>
-                </div>
-                <button
-                  className="button primary"
-                  onClick={() => setEditor({ kind: "renewal" })}
-                >
-                  <Plus size={17} /> Nuevo vencimiento
-                </button>
-              </div>
-              <div className="payments-summary">
-                <div>
-                  <span>Urgentes · 30 días</span>
-                  <strong>
-                    {
-                      data.renewals.filter((r) => daysUntil(r.due_date) <= 30)
-                        .length
-                    }
-                  </strong>
-                </div>
-                <div>
-                  <span>Este año</span>
-                  <strong>
-                    {
-                      data.renewals.filter(
-                        (r) => parseDay(r.due_date).getFullYear() === year,
-                      ).length
-                    }
-                  </strong>
-                </div>
-                <div>
-                  <span>Próximo vencimiento</span>
-                  <strong className="summary-date">
-                    {renewalsSorted[0]
-                      ? prettyDate(renewalsSorted[0].due_date, {
-                          day: "numeric",
-                          month: "short",
-                        })
-                      : "—"}
-                  </strong>
-                </div>
-              </div>
-              <section className="panel payment-panel">
-                <div className="payment-heading">
-                  <div>
-                    <span className="eyebrow">AGENDA DE PAGOS</span>
-                    <h2>Calendario de {year}</h2>
-                  </div>
-                  <div className="year-controls">
-                    <button
-                      className="icon-button"
-                      onClick={() => setYear(year - 1)}
-                      aria-label="Año anterior"
+                    </details>
+                    <details
+                      onToggle={(e) => {
+                        if (!e.currentTarget.open) {
+                          setPassphrase("");
+                          setRevealed({});
+                        }
+                      }}
                     >
-                      <ChevronLeft size={18} />
-                    </button>
-                    <span>{year}</span>
-                    <button
-                      className="icon-button"
-                      onClick={() => setYear(year + 1)}
-                      aria-label="Año siguiente"
-                    >
-                      <ChevronRight size={18} />
-                    </button>
-                  </div>
-                </div>
-                {renewalsSorted.filter(
-                  (r) => parseDay(r.due_date).getFullYear() === year,
-                ).length ? (
-                  Array.from({ length: 12 }, (_, index) => index)
-                    .filter((index) =>
-                      renewalsSorted.some(
-                        (r) =>
-                          parseDay(r.due_date).getFullYear() === year &&
-                          parseDay(r.due_date).getMonth() === index,
-                      ),
-                    )
-                    .map((index) => (
-                      <div className="month-group" key={index}>
-                        <div className="month-group-title">
-                          <span>{monthLabel(index, year)}</span>
-                          <i />
-                        </div>
-                        {renewalsSorted
-                          .filter(
-                            (r) =>
-                              parseDay(r.due_date).getFullYear() === year &&
-                              parseDay(r.due_date).getMonth() === index,
+                      <summary>Accesos</summary>
+                      <div className="detail-section-head">
+                        {passphrase && (
+                          <button
+                            className="small-add"
+                            onClick={() => {
+                              setPassphrase("");
+                              setRevealed({});
+                            }}
+                          >
+                            Bloquear accesos
+                          </button>
+                        )}
+                        <button
+                          className="small-add"
+                          onClick={() =>
+                            setEditor({
+                              kind: "credential",
+                              clientId: selectedClient.id,
+                            })
+                          }
+                        >
+                          <Plus size={15} /> Agregar
+                        </button>
+                      </div>
+                      {data.credentials.filter(
+                        (c) => c.client_id === selectedClient.id,
+                      ).length ? (
+                        data.credentials
+                          .filter((c) => c.client_id === selectedClient.id)
+                          .sort(
+                            (first, second) =>
+                              credentialPriority(first.service) -
+                              credentialPriority(second.service),
                           )
-                          .map((renewal) => (
-                            <div className="payment-row" key={renewal.id}>
-                              <div className="payment-date">
-                                <strong>
-                                  {parseDay(renewal.due_date)
-                                    .getDate()
-                                    .toString()
-                                    .padStart(2, "0")}
-                                </strong>
-                                <span>
-                                  {new Intl.DateTimeFormat("es-PE", {
-                                    weekday: "short",
-                                  }).format(parseDay(renewal.due_date))}
-                                </span>
-                              </div>
-                              <div className="payment-content">
-                                <strong>
-                                  {renewal.label}{" "}
-                                  <span>
-                                    ·{" "}
-                                    {getClient(data, renewal.client_id)
-                                      ?.company_name ?? "Cliente"}
-                                  </span>
-                                </strong>
-                                <small>
-                                  {kindLabel[renewal.kind]} · Próximo costo estimado{" "}
-                                  {renewal.provider_cost === null ? "Por definir" : money(Number(renewal.provider_cost), renewal.currency)}
-                                </small>
-                              </div>
-                              <Badge
-                                tone={statusOf(renewal.due_date).className}
-                              >
-                                {statusOf(renewal.due_date).label}
-                              </Badge>
-                              <div className="payment-actions">
+                          .map((credential) => (
+                            <div
+                              className="credential-item"
+                              key={credential.id}
+                            >
+                              <div className="credential-title">
+                                <LockKeyhole size={17} />
+                                <strong>{credential.service}</strong>
                                 <button
-                                  className="icon-button"
-                                  title="Editar"
+                                  className="icon-button copy-button"
+                                  title="Copiar nombre del servicio"
+                                  aria-label="Copiar nombre del servicio"
                                   onClick={() =>
-                                    setEditor({
-                                      kind: "renewal",
-                                      item: renewal,
-                                    })
-                                  }
-                                >
-                                  <Pencil size={16} />
-                                </button>
-                                <button
-                                  className="icon-button"
-                                  title="Eliminar"
-                                  onClick={() =>
-                                    void remove(
-                                      "renewals",
-                                      renewal.id,
-                                      renewal.label,
+                                    void copyText(
+                                      credential.service,
+                                      "Servicio",
                                     )
                                   }
                                 >
-                                  <Trash2 size={16} />
+                                  <Copy size={15} />
                                 </button>
                                 <button
-                                  className="button subtle small"
-                                  disabled={busy}
-                                  onClick={() => markPaid(renewal)}
+                                  className="icon-button"
+                                  title="Editar acceso"
+                                  onClick={() =>
+                                    setEditor({
+                                      kind: "credential",
+                                      item: credential,
+                                    })
+                                  }
                                 >
-                                  <Check size={15} /> Pagado
+                                  <Pencil size={15} />
                                 </button>
                               </div>
+                              {credential.login_email && (
+                                <div className="credential-field">
+                                  <span>
+                                    Correo:{" "}
+                                    <strong>{credential.login_email}</strong>
+                                  </span>
+                                  <button
+                                    className="icon-button copy-button"
+                                    title="Copiar correo"
+                                    aria-label="Copiar correo"
+                                    onClick={() =>
+                                      void copyText(
+                                        credential.login_email!,
+                                        "Correo",
+                                      )
+                                    }
+                                  >
+                                    <Copy size={15} />
+                                  </button>
+                                </div>
+                              )}
+                              {credential.username && (
+                                <div className="credential-field">
+                                  <span>
+                                    Usuario:{" "}
+                                    <strong>{credential.username}</strong>
+                                  </span>
+                                  <button
+                                    className="icon-button copy-button"
+                                    title="Copiar usuario"
+                                    aria-label="Copiar usuario"
+                                    onClick={() =>
+                                      void copyText(
+                                        credential.username!,
+                                        "Usuario",
+                                      )
+                                    }
+                                  >
+                                    <Copy size={15} />
+                                  </button>
+                                </div>
+                              )}
+                              <div className="secret-row">
+                                <span>
+                                  Contraseña:{" "}
+                                  {revealed[credential.id] ? (
+                                    <code>{revealed[credential.id]}</code>
+                                  ) : (
+                                    "••••••••"
+                                  )}
+                                </span>
+                                <button
+                                  className="icon-button"
+                                  title={
+                                    revealed[credential.id]
+                                      ? "Ocultar"
+                                      : "Mostrar"
+                                  }
+                                  onClick={() => void reveal(credential)}
+                                >
+                                  {revealed[credential.id] ? (
+                                    <EyeOff size={16} />
+                                  ) : (
+                                    <Eye size={16} />
+                                  )}
+                                </button>
+                                <button
+                                  className="icon-button copy-button"
+                                  title="Copiar contraseña"
+                                  aria-label="Copiar contraseña"
+                                  onClick={() => void copyPassword(credential)}
+                                >
+                                  <Copy size={16} />
+                                </button>
+                              </div>
+                              {credential.login_url && (
+                                <div className="credential-field credential-link">
+                                  <a
+                                    href={credential.login_url}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                  >
+                                    {credential.login_url}{" "}
+                                    <ExternalLink size={14} />
+                                  </a>
+                                  <button
+                                    className="icon-button copy-button"
+                                    title="Copiar enlace"
+                                    aria-label="Copiar enlace"
+                                    onClick={() =>
+                                      void copyText(
+                                        credential.login_url!,
+                                        "Enlace",
+                                      )
+                                    }
+                                  >
+                                    <Copy size={15} />
+                                  </button>
+                                </div>
+                              )}
                             </div>
-                          ))}
-                      </div>
-                    ))
-                ) : (
-                  <Empty
-                    icon={CalendarDays}
-                    title="No hay vencimientos en este año"
-                    text="Registra hosting, dominio o soporte para verlos aquí."
-                    action={
-                      <button
-                        className="button primary"
-                        onClick={() => setEditor({ kind: "renewal" })}
-                      >
-                        <Plus size={16} /> Agregar vencimiento
-                      </button>
-                    }
-                  />
+                          ))
+                      ) : (
+                        <p className="muted-small">
+                          Aún no hay accesos guardados.
+                        </p>
+                      )}
+                    </details>
+                    <button
+                      className="delete-link"
+                      onClick={() =>
+                        void remove(
+                          "clients",
+                          selectedClient.id,
+                          `el cliente ${selectedClient.company_name} y todos sus datos`,
+                        )
+                      }
+                    >
+                      <Trash2 size={15} /> Eliminar cliente
+                    </button>
+                  </section>
                 )}
-              </section>
-            </>
-          )}
+              </>
+            ))}
           {view === "finances" && (
             <>
               <div className="page-head">
@@ -2277,29 +2499,47 @@ export default function App() {
           )}
           {view === "calendar" && (
             <>
-              <div className="page-head">
-                <div>
-                  <span className="eyebrow">TU AGENDA</span>
-                  <h1>
-                    Calendario<span className="period">.</span>
-                  </h1>
-                  <p>Fechas importantes, entregas y vencimientos conectados.</p>
-                </div>
-                <button
-                  className="button primary"
-                  onClick={() => setEditor({ kind: "event" })}
-                >
-                  <Plus size={17} /> Nuevo evento
-                </button>
-              </div>
-              <Prospects key={session?.user.id ?? "preview"} owner={session?.user.id} />
-              <div className="calendar-layout">
+              {showAlerts && (
+                <section className="panel reminder-list">
+                  <div className="day-heading">
+                    <h2>Avisos</h2>
+                    <button
+                      className="icon-button"
+                      aria-label="Cerrar avisos"
+                      onClick={() => setShowAlerts(false)}
+                    >
+                      <X size={16} />
+                    </button>
+                  </div>
+                  {!alerts.length && <p>Sin avisos pendientes</p>}
+                  {alerts.map((a) => (
+                    <button
+                      key={a.id + a.date}
+                      onClick={() => {
+                        selectDate(a.date);
+                        setShowAlerts(false);
+                      }}
+                    >
+                      {a.title} · {prettyDate(a.date)}
+                    </button>
+                  ))}
+                </section>
+              )}
+              <div className="calendar-layout planner">
                 <section className="panel calendar-panel">
                   <div className="calendar-toolbar">
                     <div className="calendar-switch">
                       <button
                         className={calendarMode === "month" ? "active" : ""}
-                        onClick={() => setCalendarMode("month")}
+                        onClick={() => {
+                          if (calendarMode === "year")
+                            selectDate(
+                              year +
+                                "-" +
+                                String(month + 1).padStart(2, "0") +
+                                "-01",
+                            );
+                        }}
                       >
                         Mes
                       </button>
@@ -2342,8 +2582,7 @@ export default function App() {
                     <button
                       className="button text-button"
                       onClick={() => {
-                        setMonth(new Date().getMonth());
-                        setYear(new Date().getFullYear());
+                        selectDate(today());
                       }}
                     >
                       Hoy
@@ -2353,18 +2592,23 @@ export default function App() {
                     <MonthCalendar
                       year={year}
                       month={month}
-                      data={data}
-                      onDay={(date) => setAgenda({date})}
+                      data={{ ...data, events: visibleEvents }}
+                      selected={agenda}
+                      onDay={(date) => {
+                        setAgenda(date);
+                        if (window.innerWidth < 1100)
+                          requestAnimationFrame(() =>
+                            document
+                              .querySelector(".planner .day-list")
+                              ?.scrollIntoView({ block: "nearest" }),
+                          );
+                      }}
                     />
                   ) : (
                     <div className="year-grid">
                       {Array.from({ length: 12 }, (_, index) => {
                         const count =
-                          data.events.filter(
-                            (e) =>
-                              parseDay(e.event_date).getFullYear() === year &&
-                              parseDay(e.event_date).getMonth() === index,
-                          ).length +
+                          monthEvents(data.events, year, index).length +
                           data.renewals.filter(
                             (r) =>
                               parseDay(r.due_date).getFullYear() === year &&
@@ -2375,7 +2619,12 @@ export default function App() {
                             className="year-month"
                             key={index}
                             onClick={() => {
-                              setMonth(index);
+                              selectDate(
+                                year +
+                                  "-" +
+                                  String(index + 1).padStart(2, "0") +
+                                  "-01",
+                              );
                               setCalendarMode("month");
                             }}
                           >
@@ -2393,104 +2642,13 @@ export default function App() {
                     </div>
                   )}
                 </section>
-                <section className="panel agenda-panel">
-                  <SectionHeading
-                    eyebrow="AGENDA CERCANA"
-                    title="Próximas fechas"
-                  />
-                  {[
-                    ...data.renewals.map((r) => ({
-                      id: `r-${r.id}`,
-                      date: r.due_date,
-                      title: `${kindLabel[r.kind]} · ${getClient(data, r.client_id)?.company_name ?? "Cliente"}`,
-                      type: "renewal" as const,
-                      original: r,
-                    })),
-                    ...data.events
-                      .filter((e) => !e.completed)
-                      .map((e) => ({
-                        id: `e-${e.id}`,
-                        date: e.event_date,
-                        title: e.title,
-                        type: "event" as const,
-                        original: e,
-                      })),
-                  ]
-                    .filter((item) => daysUntil(item.date) >= -30)
-                    .sort((a, b) => a.date.localeCompare(b.date))
-                    .slice(0, 8)
-                    .map((item) => (
-                      <button className="agenda-row" key={item.id} onClick={() => setAgenda({date: item.date, eventId: item.type === "event" ? item.original.id : undefined})}>
-                        <div className="agenda-date">
-                          <strong>{parseDay(item.date).getDate()}</strong>
-                          <span>
-                            {new Intl.DateTimeFormat("es-PE", {
-                              month: "short",
-                            }).format(parseDay(item.date))}
-                          </span>
-                        </div>
-                        <div>
-                          <strong>{item.title}</strong>
-                          <span>
-                            {item.type === "renewal"
-                              ? "Vencimiento de servicio"
-                              : eventLabel[
-                                  (item.original as CalendarEvent).kind
-                                ]}
-                          </span>
-                        </div>
-                      </button>
-                    ))}
-                  {!data.renewals.length && !data.events.length && (
-                    <Empty
-                      icon={CalendarDays}
-                      title="Agenda libre"
-                      text="Tus vencimientos y eventos aparecerán aquí."
-                    />
-                  )}
-                  <div className="agenda-divider" />
-                  <SectionHeading eyebrow="TAREAS" title="Pendientes" />
-                  {data.events
-                    .filter((e) => !e.completed)
-                    .slice(0, 5)
-                    .map((event) => (
-                      <button
-                        className="task-row"
-                        key={event.id}
-                        onClick={() => setAgenda({date: event.event_date, eventId: event.id})}
-                      >
-                        <CalendarDays size={16} />
-                        <span>
-                          {event.title}
-                          <small>{prettyDate(event.event_date)}</small>
-                        </span>
-                      </button>
-                    ))}
-                  {!data.events.some((e) => !e.completed) && (
-                    <p className="muted-small">No tienes tareas pendientes.</p>
-                  )}
-                </section>
+                {calendarMode === "month" && dayList(agenda, visibleEvents)}
               </div>
             </>
           )}
         </div>
       </main>
-      {agenda && !editor && <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) setAgenda(null); }} onKeyDown={e => { if (e.key === "Escape") setAgenda(null); }}>
-        <section className="modal" role="dialog" aria-modal="true" aria-labelledby="agenda-title">
-          <div className="modal-header"><h2 id="agenda-title">{agenda.eventId ? "Detalle del evento" : "Agenda del día"}</h2><button className="button" autoFocus onClick={() => setAgenda(null)}>Cerrar</button></div>
-          <div className="agenda-details"><strong>{prettyDate(agenda.date)}</strong>
-            {data.events.filter(e => e.event_date === agenda.date && (!agenda.eventId || e.id === agenda.eventId)).map(event =>
-              <article key={event.id}><h3>{event.title}</h3><p>{eventLabel[event.kind]} · {event.completed ? "Completada" : "Pendiente"}</p>
-                <p>Vencimiento · {prettyDate(event.event_date)}</p><p>{event.notes || "Sin notas"}</p>
-                <div className="agenda-actions"><button disabled={busy} className="button" onClick={() => void toggleEvent(event)}>{event.completed ? "Marcar como pendiente" : "Marcar como completada"}</button>
-                <button className="button" onClick={() => { setAgenda(null); setEditor({kind: "event", item: event}); }}>Editar evento</button></div>
-              </article>)}
-            {!agenda.eventId && <>{data.renewals.filter(r => r.due_date === agenda.date).map(r => <article key={r.id}><h3>{r.label}</h3><p>{kindLabel[r.kind]} · {getClient(data,r.client_id)?.company_name}</p><p>{r.notes}</p></article>)}
-              {!data.events.some(e => e.event_date === agenda.date) && !data.renewals.some(r => r.due_date === agenda.date) && <p>No hay tareas ni vencimientos para este día.</p>}
-              <button className="button primary" onClick={() => { setEditor({kind: "event", item: {event_date: agenda.date} as CalendarEvent}); setAgenda(null); }}>Agregar evento para este día</button></>}
-          </div>
-        </section>
-      </div>}
+
       {editor && (
         <div
           className="modal-backdrop"
@@ -2507,19 +2665,21 @@ export default function App() {
             <div className="modal-header">
               <div>
                 <span className="eyebrow">
-                  {editor.item?.id && editor.kind !== "paid" ? "EDITAR REGISTRO" : "NUEVO REGISTRO"}
+                  {editor.item?.id && editor.kind !== "paid"
+                    ? "EDITAR REGISTRO"
+                    : "NUEVO REGISTRO"}
                 </span>
                 <h2>
                   {editor.kind === "vault"
                     ? vaultVerifier
-                      ? "Desbloquear caja fuerte"
+                      ? "Desbloquear accesos"
                       : "Crear clave maestra"
                     : {
                         client: "Cliente",
                         renewal: "Vencimiento",
                         credential: "Acceso",
                         transaction: "Movimiento",
-                        event: "Evento",
+                        event: "Objetivo",
                         paid: "Registrar pago",
                         pastPayment: "Pago anterior",
                         annualBilling: "Balance anual",
@@ -2558,7 +2718,7 @@ export default function App() {
                     Cancelar
                   </button>
                   <button className="button primary">
-                    {vaultVerifier ? "Desbloquear" : "Crear caja fuerte"}
+                    {vaultVerifier ? "Desbloquear" : "Crear clave maestra"}
                   </button>
                 </div>
               </form>
@@ -2574,14 +2734,34 @@ export default function App() {
                     clientId={editor.clientId}
                   />
                 )}
-                {editor.kind === "paid" && <PaymentFields renewal={editor.item as Renewal} historical={false} />}
-                {editor.kind === "pastPayment" && <PaymentFields renewal={data.renewals.find((r) => r.id === editor.renewalId)!} historical />}
-                {editor.kind === "annualBilling" && <AnnualBillingFields
-                  item={editor.item as AnnualBilling | undefined}
-                  year={editor.billingYear ?? new Date().getFullYear()}
-                  renewals={data.renewals.filter((renewal) => renewal.client_id === (editor.clientId ?? (editor.item as AnnualBilling | undefined)?.client_id))}
-                  payments={data.renewalPayments}
-                />}
+                {editor.kind === "paid" && (
+                  <PaymentFields
+                    renewal={editor.item as Renewal}
+                    historical={false}
+                  />
+                )}
+                {editor.kind === "pastPayment" && (
+                  <PaymentFields
+                    renewal={data.renewals.find(
+                      (r) => r.id === editor.renewalId,
+                    )!}
+                    historical
+                  />
+                )}
+                {editor.kind === "annualBilling" && (
+                  <AnnualBillingFields
+                    item={editor.item as AnnualBilling | undefined}
+                    year={editor.billingYear ?? new Date().getFullYear()}
+                    renewals={data.renewals.filter(
+                      (renewal) =>
+                        renewal.client_id ===
+                        (editor.clientId ??
+                          (editor.item as AnnualBilling | undefined)
+                            ?.client_id),
+                    )}
+                    payments={data.renewalPayments}
+                  />
+                )}
                 {editor.kind === "credential" && (
                   <CredentialFields
                     item={editor.item as Credential | undefined}
@@ -2659,7 +2839,11 @@ function Info({
       <div className="info-value">
         {value ? (
           link ? (
-            <a href={link} target={link.startsWith("http") ? "_blank" : undefined} rel="noreferrer">
+            <a
+              href={link}
+              target={link.startsWith("http") ? "_blank" : undefined}
+              rel="noreferrer"
+            >
               {value} {link.startsWith("http") && <ExternalLink size={13} />}
             </a>
           ) : (
@@ -2669,7 +2853,12 @@ function Info({
           <em>Sin registrar</em>
         )}
         {value && (
-          <button className="icon-button copy-button" title={`Copiar ${label.toLowerCase()}`} aria-label={`Copiar ${label.toLowerCase()}`} onClick={() => void onCopy(value, label)}>
+          <button
+            className="icon-button copy-button"
+            title={`Copiar ${label.toLowerCase()}`}
+            aria-label={`Copiar ${label.toLowerCase()}`}
+            onClick={() => void onCopy(value, label)}
+          >
             <Copy size={15} />
           </button>
         )}
@@ -2778,7 +2967,13 @@ function ClientSelect({
     />
   );
 }
-function Notes({ value, label = "Notas" }: { value?: string | null; label?: string }) {
+function Notes({
+  value,
+  label = "Notas",
+}: {
+  value?: string | null;
+  label?: string;
+}) {
   return (
     <label className="field">
       <span>{label}</span>
@@ -2793,7 +2988,9 @@ function Notes({ value, label = "Notas" }: { value?: string | null; label?: stri
 }
 function ClientFields({ item }: { item?: Client }) {
   const [industryChoice, setIndustryChoice] = useState(
-    item?.industry && !industries.includes(item.industry) ? "other" : (item?.industry ?? ""),
+    item?.industry && !industries.includes(item.industry)
+      ? "other"
+      : (item?.industry ?? ""),
   );
   return (
     <>
@@ -2813,13 +3010,28 @@ function ClientFields({ item }: { item?: Client }) {
         <Field label="RUC" name="tax_id" defaultValue={item?.tax_id} />
         <label className="field">
           <span>Rubro de la empresa</span>
-          <select name="industry" value={industryChoice} onChange={(event) => setIndustryChoice(event.target.value)}>
+          <select
+            name="industry"
+            value={industryChoice}
+            onChange={(event) => setIndustryChoice(event.target.value)}
+          >
             <option value="">Selecciona un rubro</option>
-            {industries.map((industry) => <option key={industry} value={industry}>{industry}</option>)}
+            {industries.map((industry) => (
+              <option key={industry} value={industry}>
+                {industry}
+              </option>
+            ))}
             <option value="other">Otros</option>
           </select>
         </label>
-        {industryChoice === "other" && <Field label="Especifica el rubro" name="industry_other" defaultValue={item?.industry} required />}
+        {industryChoice === "other" && (
+          <Field
+            label="Especifica el rubro"
+            name="industry_other"
+            defaultValue={item?.industry}
+            required
+          />
+        )}
         <Field
           label="Nombre completo del contacto"
           name="contact_name"
@@ -2844,7 +3056,19 @@ function ClientFields({ item }: { item?: Client }) {
           placeholder="www.ejemplo.com o https://ejemplo.com"
         />
       </div>
-      <Notes value={item?.notes} />
+      <Select
+        label="Estado del cliente"
+        name="activity"
+        value={
+          readNotes(item?.notes ?? null).activity ?? (item ? "auto" : "active")
+        }
+        options={[
+          { value: "active", label: "Activo · proyecto o servicio en curso" },
+          { value: "auto", label: "Automático según vencimientos" },
+          { value: "inactive", label: "Inactivo · servicio finalizado" },
+        ]}
+      />
+      <Notes value={readNotes(item?.notes ?? null).notes} />
     </>
   );
 }
@@ -2925,42 +3149,104 @@ function RenewalFields({
         />
       </div>
       <p className="form-hint">
-        El aviso aparecerá 30 días antes. Este costo es lo que pagarás al proveedor; el total que cobras al cliente por hosting, dominio y soporte se registra una sola vez en el balance anual de su ficha. Si este servicio ya existía, revisa el estimado: podría ser el precio promocional del primer año.
+        El aviso aparecerá 30 días antes. Este costo es lo que pagarás al
+        proveedor; el total que cobras al cliente por hosting, dominio y soporte
+        se registra una sola vez en el balance anual de su ficha. Si este
+        servicio ya existía, revisa el estimado: podría ser el precio
+        promocional del primer año.
       </p>
       <Notes value={item?.notes} label="Observaciones" />
     </>
   );
 }
-function PaymentFields({ renewal, historical }: { renewal: Renewal; historical: boolean }) {
-  return <>
-    <p className="form-hint">
-      <strong>{renewal.label}</strong> · {kindLabel[renewal.kind]} · {renewal.currency}. {historical
-        ? "Agrega un pago realizado anteriormente. No cambiará el próximo vencimiento ni creará un movimiento financiero duplicado."
-        : `Vencimiento actual: ${prettyDate(renewal.due_date)}. Al guardar, se registrará el egreso real y se avanzará el vencimiento ${renewal.billing_months} meses.`}
-    </p>
-    <div className="form-grid">
-      <Field label="Fecha del pago" name="paid_on" type="date" defaultValue={today()} required />
-      <Field label="Pagado al proveedor (real)" name="provider_cost" type="number" min={0} step="0.01" required />
-      {historical && <Field label="Año al que corresponde (si difiere de la fecha del pago)" name="billing_year" type="number" min={2000} max={2100} />}
-      {historical && <Field label="Costo estimado que te dio el proveedor ese año (opcional)" name="quoted_provider_cost" type="number" min={0} step="0.01" />}
-      {!historical && <Field label="Costo estimado para la próxima renovación" name="next_provider_cost" type="number" min={0} step="0.01" />}
-    </div>
-    <Notes />
-  </>;
+function PaymentFields({
+  renewal,
+  historical,
+}: {
+  renewal: Renewal;
+  historical: boolean;
+}) {
+  return (
+    <>
+      <p className="form-hint">
+        <strong>{renewal.label}</strong> · {kindLabel[renewal.kind]} ·{" "}
+        {renewal.currency}.{" "}
+        {historical
+          ? "Agrega un pago realizado anteriormente. No cambiará el próximo vencimiento ni creará un movimiento financiero duplicado."
+          : `Vencimiento actual: ${prettyDate(renewal.due_date)}. Al guardar, se registrará el egreso real y se avanzará el vencimiento ${renewal.billing_months} meses.`}
+      </p>
+      <div className="form-grid">
+        <Field
+          label="Fecha del pago"
+          name="paid_on"
+          type="date"
+          defaultValue={today()}
+          required
+        />
+        <Field
+          label="Pagado al proveedor (real)"
+          name="provider_cost"
+          type="number"
+          min={0}
+          step="0.01"
+          required
+        />
+        {historical && (
+          <Field
+            label="Año al que corresponde (si difiere de la fecha del pago)"
+            name="billing_year"
+            type="number"
+            min={2000}
+            max={2100}
+          />
+        )}
+        {historical && (
+          <Field
+            label="Costo estimado que te dio el proveedor ese año (opcional)"
+            name="quoted_provider_cost"
+            type="number"
+            min={0}
+            step="0.01"
+          />
+        )}
+        {!historical && (
+          <Field
+            label="Costo estimado para la próxima renovación"
+            name="next_provider_cost"
+            type="number"
+            min={0}
+            step="0.01"
+          />
+        )}
+      </div>
+      <Notes />
+    </>
+  );
 }
 type ProviderCostDraft = {
   currency: Currency;
   paid: string;
   paid_client_currency: string;
 };
-function providerCostDraft(cost: AnnualProviderCost | null | undefined, currency: Currency): ProviderCostDraft {
+function providerCostDraft(
+  cost: AnnualProviderCost | null | undefined,
+  currency: Currency,
+): ProviderCostDraft {
   return {
     currency: cost?.currency ?? currency,
     paid: cost?.paid == null ? "" : String(cost.paid),
-    paid_client_currency: cost?.paid_client_currency == null ? "" : String(cost.paid_client_currency),
+    paid_client_currency:
+      cost?.paid_client_currency == null
+        ? ""
+        : String(cost.paid_client_currency),
   };
 }
-function AnnualBillingFields({ item, year, renewals, payments }: {
+function AnnualBillingFields({
+  item,
+  year,
+  renewals,
+  payments,
+}: {
   item?: AnnualBilling;
   year: number;
   renewals: Renewal[];
@@ -2968,22 +3254,44 @@ function AnnualBillingFields({ item, year, renewals, payments }: {
 }) {
   const [activeYear, setActiveYear] = useState(item?.billing_year ?? year);
   const [currency, setCurrency] = useState<Currency>(item?.currency ?? "PEN");
-  const [receivedTotal, setReceivedTotal] = useState(item?.charged_total == null ? "" : String(item.charged_total));
-  const [selected, setSelected] = useState<Record<BillingService, boolean>>(() => Object.fromEntries(
-    billingServices.map((service) => [service,
-      item?.cost_breakdown?.version === 2
-        ? service === "support" ? item.cost_breakdown.support : item.cost_breakdown[service] !== null
-        : (item?.[`quoted_${service}`] ?? null) !== null ||
-          (item?.[`charged_${service}`] ?? null) !== null,
-    ]),
-  ) as Record<BillingService, boolean>);
-  const [providerDrafts, setProviderDrafts] = useState<Record<"hosting" | "domain", ProviderCostDraft>>(() => ({
-    hosting: providerCostDraft(item?.cost_breakdown?.hosting, renewals.find((renewal) => renewal.kind === "hosting")?.currency ?? item?.currency ?? "PEN"),
-    domain: providerCostDraft(item?.cost_breakdown?.domain, renewals.find((renewal) => renewal.kind === "domain")?.currency ?? item?.currency ?? "PEN"),
+  const [receivedTotal, setReceivedTotal] = useState(
+    item?.charged_total == null ? "" : String(item.charged_total),
+  );
+  const [selected, setSelected] = useState<Record<BillingService, boolean>>(
+    () =>
+      Object.fromEntries(
+        billingServices.map((service) => [
+          service,
+          item?.cost_breakdown?.version === 2
+            ? service === "support"
+              ? item.cost_breakdown.support
+              : item.cost_breakdown[service] !== null
+            : (item?.[`quoted_${service}`] ?? null) !== null ||
+              (item?.[`charged_${service}`] ?? null) !== null,
+        ]),
+      ) as Record<BillingService, boolean>,
+  );
+  const [providerDrafts, setProviderDrafts] = useState<
+    Record<"hosting" | "domain", ProviderCostDraft>
+  >(() => ({
+    hosting: providerCostDraft(
+      item?.cost_breakdown?.hosting,
+      renewals.find((renewal) => renewal.kind === "hosting")?.currency ??
+        item?.currency ??
+        "PEN",
+    ),
+    domain: providerCostDraft(
+      item?.cost_breakdown?.domain,
+      renewals.find((renewal) => renewal.kind === "domain")?.currency ??
+        item?.currency ??
+        "PEN",
+    ),
   }));
-  const providerRenewals = renewals.filter((renewal) => renewal.kind === "hosting" || renewal.kind === "domain");
+  const providerRenewals = renewals.filter(
+    (renewal) => renewal.kind === "hosting" || renewal.kind === "domain",
+  );
   const { costs } = annualBreakdown(activeYear, providerRenewals, payments);
-  const toAmount = (value: string) => value === "" ? null : Number(value);
+  const toAmount = (value: string) => (value === "" ? null : Number(value));
   const toCost = (service: "hosting" | "domain"): AnnualProviderCost | null => {
     if (!selected[service]) return null;
     const draft = providerDrafts[service];
@@ -2993,66 +3301,237 @@ function AnnualBillingFields({ item, year, renewals, payments }: {
       currency: draft.currency,
       estimated: keepPreviousEstimate ? previous.estimated : null,
       paid: toAmount(draft.paid),
-      estimated_client_currency: keepPreviousEstimate ? previous.estimated_client_currency : null,
+      estimated_client_currency: keepPreviousEstimate
+        ? previous.estimated_client_currency
+        : null,
       paid_client_currency: toAmount(draft.paid_client_currency),
     };
   };
-  const breakdown: AnnualCostBreakdown = { version: 2, hosting: toCost("hosting"), domain: toCost("domain"), support: selected.support };
-  const chargedSupport = calculateSupport(toAmount(receivedTotal), breakdown, currency, "charged");
+  const breakdown: AnnualCostBreakdown = {
+    version: 2,
+    hosting: toCost("hosting"),
+    domain: toCost("domain"),
+    support: selected.support,
+  };
+  const chargedSupport = calculateSupport(
+    toAmount(receivedTotal),
+    breakdown,
+    currency,
+    "charged",
+  );
   const providerSummary = (service: BillingService) => {
-    const amounts = costs.filter(({ renewal }) => renewal.kind === service).flatMap(({ history }) =>
-      history.map((payment) => ({ amount: Number(payment.provider_cost), currency: payment.currency })),
-    );
+    const amounts = costs
+      .filter(({ renewal }) => renewal.kind === service)
+      .flatMap(({ history }) =>
+        history.map((payment) => ({
+          amount: Number(payment.provider_cost),
+          currency: payment.currency,
+        })),
+      );
     if (!amounts.length) return "Sin registrar";
     const byCurrency = new Map<Currency, number>();
     amounts.forEach(({ amount, currency: providerCurrency }) =>
-      byCurrency.set(providerCurrency, (byCurrency.get(providerCurrency) ?? 0) + amount));
-    return [...byCurrency].map(([providerCurrency, amount]) => money(amount, providerCurrency)).join(" · ");
+      byCurrency.set(
+        providerCurrency,
+        (byCurrency.get(providerCurrency) ?? 0) + amount,
+      ),
+    );
+    return [...byCurrency]
+      .map(([providerCurrency, amount]) => money(amount, providerCurrency))
+      .join(" · ");
   };
   const supportText = (result: typeof chargedSupport) => {
     if (result.status === "ready") return money(result.amount, currency);
     if (result.status === "missing_total") return "Ingresa el total recibido";
-    if (result.status === "missing_equivalent") return `Ingresa el equivalente en ${currency} de ${result.service === "hosting" ? "hosting" : "dominio"}`;
-    if (result.status === "missing_cost") return `Ingresa el costo pagado de ${result.service === "hosting" ? "hosting" : "dominio"}`;
+    if (result.status === "missing_equivalent")
+      return `Ingresa el equivalente en ${currency} de ${result.service === "hosting" ? "hosting" : "dominio"}`;
+    if (result.status === "missing_cost")
+      return `Ingresa el costo pagado de ${result.service === "hosting" ? "hosting" : "dominio"}`;
     return "No incluido";
   };
-  const names: Record<BillingService, string> = { hosting: "Hosting", domain: "Dominio", support: "Soporte anual" };
-  return <>
-    <p className="form-hint">Ingresa el total recibido del cliente y cuánto pagaste a cada proveedor. Si incluyes soporte, se calcula como total menos costos de hosting y dominio. Este balance no crea pagos ni cambia vencimientos.</p>
-    {item && !item.cost_breakdown &&
-      <p className="form-hint">Este registro se creó con el formulario anterior. Sus totales se conservaron. Revisa los costos del proveedor antes de guardar el nuevo cálculo; los antiguos importes por servicio eran cobros al cliente, no costos del proveedor.</p>}
-    <div className="form-grid">
-      <label className="field"><span>Año del servicio <b>*</b></span><input name="billing_year" type="number" value={activeYear} onChange={(event) => setActiveYear(Number(event.target.value))} min={2000} max={2100} required /></label>
-      <label className="field"><span>Moneda en que paga el cliente</span><select name="currency" value={currency} onChange={(event) => setCurrency(event.target.value as Currency)}><option value="PEN">Soles (PEN)</option><option value="USD">Dólares (USD)</option></select></label>
-      <label className="field"><span>Total que recibiste del cliente <b>*</b></span><input name="charged_total" type="number" min={0} step="0.01" value={receivedTotal} onChange={(event) => setReceivedTotal(event.target.value)} placeholder="Ejemplo: 230.00" required /></label>
-    </div>
-    <div className="billing-pick">
-      <strong>¿Qué servicios incluye este total?</strong>
-      <div>{billingServices.map((service) => <label key={service}><input type="checkbox" name={`include_${service}`} checked={selected[service]} onChange={(event) => setSelected((current) => ({ ...current, [service]: event.target.checked }))} />{names[service]}</label>)}</div>
-    </div>
-    {(["hosting", "domain"] as const).filter((service) => selected[service]).map((service) => <div className="billing-service" key={service}>
-      <h4>{names[service]}</h4>
+  const names: Record<BillingService, string> = {
+    hosting: "Hosting",
+    domain: "Dominio",
+    support: "Soporte anual",
+  };
+  return (
+    <>
+      <p className="form-hint">
+        Ingresa el total recibido del cliente y cuánto pagaste a cada proveedor.
+        Si incluyes soporte, se calcula como total menos costos de hosting y
+        dominio. Este balance no crea pagos ni cambia vencimientos.
+      </p>
+      {item && !item.cost_breakdown && (
+        <p className="form-hint">
+          Este registro se creó con el formulario anterior. Sus totales se
+          conservaron. Revisa los costos del proveedor antes de guardar el nuevo
+          cálculo; los antiguos importes por servicio eran cobros al cliente, no
+          costos del proveedor.
+        </p>
+      )}
       <div className="form-grid">
-        <label className="field"><span>Moneda del proveedor</span><select name={`${service}_currency`} value={providerDrafts[service].currency} onChange={(event) => setProviderDrafts((current) => ({ ...current, [service]: { ...current[service], currency: event.target.value as Currency } }))}><option value="PEN">Soles (PEN)</option><option value="USD">Dólares (USD)</option></select></label>
-        <span aria-hidden="true" />
-        <label className="field"><span>Costo que pagaste al proveedor</span>
-          <input name={`${service}_paid`} type="number" min={0} step="0.01" value={providerDrafts[service].paid} onChange={(event) => setProviderDrafts((current) => ({ ...current, [service]: { ...current[service], paid: event.target.value } }))} placeholder="0.00" />
+        <label className="field">
+          <span>
+            Año del servicio <b>*</b>
+          </span>
+          <input
+            name="billing_year"
+            type="number"
+            value={activeYear}
+            onChange={(event) => setActiveYear(Number(event.target.value))}
+            min={2000}
+            max={2100}
+            required
+          />
         </label>
-        {providerDrafts[service].currency !== currency && <label className="field">
-          <span>Costo pagado equivalente en {currency}</span>
-          <input name={`${service}_paid_client_currency`} type="number" min={0} step="0.01" value={providerDrafts[service].paid_client_currency} onChange={(event) => setProviderDrafts((current) => ({ ...current, [service]: { ...current[service], paid_client_currency: event.target.value } }))} placeholder="0.00" />
-        </label>}
+        <label className="field">
+          <span>Moneda en que paga el cliente</span>
+          <select
+            name="currency"
+            value={currency}
+            onChange={(event) => setCurrency(event.target.value as Currency)}
+          >
+            <option value="PEN">Soles (PEN)</option>
+            <option value="USD">Dólares (USD)</option>
+          </select>
+        </label>
+        <label className="field">
+          <span>
+            Total que recibiste del cliente <b>*</b>
+          </span>
+          <input
+            name="charged_total"
+            type="number"
+            min={0}
+            step="0.01"
+            value={receivedTotal}
+            onChange={(event) => setReceivedTotal(event.target.value)}
+            placeholder="Ejemplo: 230.00"
+            required
+          />
+        </label>
       </div>
-      <p>Pagado en el historial del servicio: <strong>{providerSummary(service)}</strong>.</p>
-    </div>)}
-    {selected.support && <div className="billing-totals">
-      <div><span>Tu ingreso por soporte (se calcula automáticamente)</span><strong>{supportText(chargedSupport)}</strong></div>
-    </div>}
-    <Field label="Fecha en que recibiste el pago del cliente" name="charged_on" type="date" defaultValue={item?.charged_on} />
-    <Notes value={item?.notes} />
-  </>;
+      <div className="billing-pick">
+        <strong>¿Qué servicios incluye este total?</strong>
+        <div>
+          {billingServices.map((service) => (
+            <label key={service}>
+              <input
+                type="checkbox"
+                name={`include_${service}`}
+                checked={selected[service]}
+                onChange={(event) =>
+                  setSelected((current) => ({
+                    ...current,
+                    [service]: event.target.checked,
+                  }))
+                }
+              />
+              {names[service]}
+            </label>
+          ))}
+        </div>
+      </div>
+      {(["hosting", "domain"] as const)
+        .filter((service) => selected[service])
+        .map((service) => (
+          <div className="billing-service" key={service}>
+            <h4>{names[service]}</h4>
+            <div className="form-grid">
+              <label className="field">
+                <span>Moneda del proveedor</span>
+                <select
+                  name={`${service}_currency`}
+                  value={providerDrafts[service].currency}
+                  onChange={(event) =>
+                    setProviderDrafts((current) => ({
+                      ...current,
+                      [service]: {
+                        ...current[service],
+                        currency: event.target.value as Currency,
+                      },
+                    }))
+                  }
+                >
+                  <option value="PEN">Soles (PEN)</option>
+                  <option value="USD">Dólares (USD)</option>
+                </select>
+              </label>
+              <span aria-hidden="true" />
+              <label className="field">
+                <span>Costo que pagaste al proveedor</span>
+                <input
+                  name={`${service}_paid`}
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  value={providerDrafts[service].paid}
+                  onChange={(event) =>
+                    setProviderDrafts((current) => ({
+                      ...current,
+                      [service]: {
+                        ...current[service],
+                        paid: event.target.value,
+                      },
+                    }))
+                  }
+                  placeholder="0.00"
+                />
+              </label>
+              {providerDrafts[service].currency !== currency && (
+                <label className="field">
+                  <span>Costo pagado equivalente en {currency}</span>
+                  <input
+                    name={`${service}_paid_client_currency`}
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    value={providerDrafts[service].paid_client_currency}
+                    onChange={(event) =>
+                      setProviderDrafts((current) => ({
+                        ...current,
+                        [service]: {
+                          ...current[service],
+                          paid_client_currency: event.target.value,
+                        },
+                      }))
+                    }
+                    placeholder="0.00"
+                  />
+                </label>
+              )}
+            </div>
+            <p>
+              Pagado en el historial del servicio:{" "}
+              <strong>{providerSummary(service)}</strong>.
+            </p>
+          </div>
+        ))}
+      {selected.support && (
+        <div className="billing-totals">
+          <div>
+            <span>Tu ingreso por soporte (se calcula automáticamente)</span>
+            <strong>{supportText(chargedSupport)}</strong>
+          </div>
+        </div>
+      )}
+      <Field
+        label="Fecha en que recibiste el pago del cliente"
+        name="charged_on"
+        type="date"
+        defaultValue={item ? item.charged_on : today()}
+      />
+      <Notes value={item?.notes} />
+    </>
+  );
 }
-const credentialServices = ["CPanel", "Namecheap", "Hosting", "Gmail", "Outlook"];
+const credentialServices = [
+  "CPanel",
+  "Namecheap",
+  "Hosting",
+  "Gmail",
+  "Outlook",
+];
 function CredentialFields({
   item,
   clients,
@@ -3066,8 +3545,12 @@ function CredentialFields({
   vaultOpen: boolean;
   onUnlock: () => void;
 }) {
-  const knownService = credentialServices.find((service) => service.toLowerCase() === item?.service.trim().toLowerCase());
-  const [service, setService] = useState(knownService ?? (item?.service ? "other" : ""));
+  const knownService = credentialServices.find(
+    (service) => service.toLowerCase() === item?.service.trim().toLowerCase(),
+  );
+  const [service, setService] = useState(
+    knownService ?? (item?.service ? "other" : ""),
+  );
   return (
     <>
       <div className="form-grid">
@@ -3076,12 +3559,34 @@ function CredentialFields({
           value={item?.client_id ?? clientId}
           required
         />
-        <label className="field"><span>Servicio <b>*</b></span><select name="service" value={service} onChange={(event) => setService(event.target.value)} required>
-          <option value="">Selecciona el tipo de acceso</option>
-          {credentialServices.map((option) => <option key={option} value={option}>{option}</option>)}
-          <option value="other">Otros</option>
-        </select></label>
-        {service === "other" && <Field label="Nombre del otro acceso" name="service_other" defaultValue={knownService ? "" : item?.service} required placeholder="Escribe el tipo de acceso" />}
+        <label className="field">
+          <span>
+            Servicio <b>*</b>
+          </span>
+          <select
+            name="service"
+            value={service}
+            onChange={(event) => setService(event.target.value)}
+            required
+          >
+            <option value="">Selecciona el tipo de acceso</option>
+            {credentialServices.map((option) => (
+              <option key={option} value={option}>
+                {option}
+              </option>
+            ))}
+            <option value="other">Otros</option>
+          </select>
+        </label>
+        {service === "other" && (
+          <Field
+            label="Nombre del otro acceso"
+            name="service_other"
+            defaultValue={knownService ? "" : item?.service}
+            required
+            placeholder="Escribe el tipo de acceso"
+          />
+        )}
         <Field
           label="Correo de acceso"
           name="login_email"
@@ -3107,7 +3612,7 @@ function CredentialFields({
         <span>
           {vaultOpen
             ? "La contraseña se cifrará antes de enviarla a la base de datos."
-            : "Desbloquea la caja fuerte para guardar una contraseña."}
+            : "Desbloquea los accesos para guardar una contraseña."}
         </span>
         {!vaultOpen && (
           <button type="button" onClick={onUnlock}>
@@ -3178,6 +3683,11 @@ function TransactionFields({
           required
         />
       </div>
+      <p className="form-hint">
+        En ingresos, registra aquí solo el importe que te corresponde. Los
+        cobros anuales de hosting, dominio y soporte se anotan una sola vez en
+        la ficha del cliente.
+      </p>
     </>
   );
 }
@@ -3188,6 +3698,8 @@ function EventFields({
   item?: CalendarEvent;
   clients: Client[];
 }) {
+  const meta = readNotes(item?.notes ?? null);
+  const [repeat, setRepeat] = useState(Boolean(meta.months));
   return (
     <>
       <div className="form-grid">
@@ -3225,15 +3737,33 @@ function EventFields({
           required
         />
       </div>
-      <Notes value={item?.notes} />
       <label className="checkbox-field">
         <input
-          name="completed"
           type="checkbox"
-          defaultChecked={item?.completed ?? false}
-        />{" "}
-        Marcar como completado
+          name="monthly"
+          checked={repeat}
+          onChange={(e) => setRepeat(e.target.checked)}
+        />
+        Gasto recurrente · repetir cada mes
       </label>
+      {repeat && (
+        <p className="muted-small">
+          Se repite desde la fecha elegida. En meses más cortos se usa el último
+          día. Editar o eliminar afecta a toda la serie. Marca cada pago en la
+          agenda.
+        </p>
+      )}
+      <Notes value={meta.notes} />
+      {!repeat && (
+        <label className="checkbox-field">
+          <input
+            name="completed"
+            type="checkbox"
+            defaultChecked={item?.completed ?? false}
+          />{" "}
+          Marcar como completado
+        </label>
+      )}
     </>
   );
 }
@@ -3242,11 +3772,13 @@ function MonthCalendar({
   year,
   month,
   data,
+  selected,
   onDay,
 }: {
   year: number;
   month: number;
   data: Data;
+  selected: string;
   onDay: (date: string) => void;
 }) {
   const start = new Date(year, month, 1);
@@ -3272,6 +3804,8 @@ function MonthCalendar({
           const events = data.events.filter((e) => e.event_date === date);
           return (
             <button
+              aria-pressed={selected === date}
+              aria-label={prettyDate(date)}
               className={`calendar-day ${date === today() ? "today" : ""}`}
               key={index}
               onClick={() => onDay(date)}
@@ -3316,4 +3850,3 @@ function MonthCalendar({
     </div>
   );
 }
-

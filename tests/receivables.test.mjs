@@ -7,6 +7,7 @@ import {
   pendingCategory,
   encodeReceivable,
   readReceivable,
+  listReceivables,
   settlement,
 } from "../src/lib/receivables.ts";
 
@@ -46,10 +47,14 @@ test("El saldo pendiente no cuenta como ingreso hasta confirmar la fecha real de
     0,
   );
   assert.equal(clientReceipts(data.transactions, "apm").length, 1);
+  assert.deepEqual(listReceivables(data.transactions), [
+    { item: pending, details },
+  ]);
 
   const collected = { ...pending, ...settlement(details, "2026-12-12") };
   const updated = { ...data, transactions: [paid, collected] };
   assert.equal(readReceivable(collected), null);
+  assert.deepEqual(listReceivables(updated.transactions), []);
   assert.equal(collected.id, pending.id);
   assert.equal(monthlyNet(updated, "2026-12-17").PEN, 500);
   assert.equal(

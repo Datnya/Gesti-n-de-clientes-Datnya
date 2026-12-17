@@ -5,6 +5,8 @@ import {
 } from "./components/Receivables";
 import {
   encodeReceivable,
+  listReceivables,
+  type PendingReceivable,
   pendingCategory,
   readReceivable,
   settlement,
@@ -469,6 +471,10 @@ export default function App() {
       window.removeEventListener("focus", refresh);
     };
   }, []);
+  const pendingReceivables = useMemo(
+    () => listReceivables(data.transactions),
+    [data.transactions],
+  );
   const visibleEvents = useMemo(
     () => monthEvents(data.events, year, month),
     [year, month, data.events],
@@ -533,6 +539,10 @@ export default function App() {
     return (
       <DayList
         date={date}
+        receivables={pendingReceivables.filter(
+          ({ item }) => item.occurred_on === date,
+        )}
+        collect={(item) => setEditor({ kind: "collectReceivable", item })}
         data={data}
         events={events}
         busy={busy}
@@ -841,6 +851,15 @@ export default function App() {
   const alerts = useMemo(
     () =>
       [
+        ...pendingReceivables
+          .filter(({ item }) => item.occurred_on <= day)
+          .map(({ item, details }) => ({
+            id: item.id,
+            date: item.occurred_on,
+            title: "Cobrar a " + details.debtor,
+            type: "receivable" as const,
+            days: daysUntil(item.occurred_on, day),
+          })),
         ...data.renewals
           .filter((r) => daysUntil(r.due_date) <= 30)
           .map((r) => ({
@@ -876,7 +895,7 @@ export default function App() {
             days: daysUntil(e.event_date),
           })),
       ].sort((a, b) => a.date.localeCompare(b.date)),
-    [data, day],
+    [data, day, pendingReceivables],
   );
 
   const selectedClient = getClient(data, selectedClientId);
@@ -2846,7 +2865,7 @@ export default function App() {
                   })}
               </div>
               <Receivables
-                transactions={data.transactions}
+                pending={pendingReceivables}
                 day={day}
                 busy={busy}
                 onAdd={() => setEditor({ kind: "receivable" })}
@@ -3080,6 +3099,7 @@ export default function App() {
                       year={year}
                       month={month}
                       data={{ ...data, events: visibleEvents }}
+                      receivables={pendingReceivables}
                       selected={agenda}
                       onDay={(date) => {
                         setAgenda(date);
@@ -3096,6 +3116,11 @@ export default function App() {
                       {Array.from({ length: 12 }, (_, index) => {
                         const count =
                           monthEvents(data.events, year, index).length +
+                          pendingReceivables.filter(({ item }) =>
+                            item.occurred_on.startsWith(
+                              year + "-" + String(index + 1).padStart(2, "0"),
+                            ),
+                          ).length +
                           data.renewals.filter(
                             (r) =>
                               parseDay(r.due_date).getFullYear() === year &&
@@ -4529,12 +4554,14 @@ function MonthCalendar({
   month,
   data,
   selected,
+  receivables,
   onDay,
 }: {
   year: number;
   month: number;
   data: Data;
   selected: string;
+  receivables: PendingReceivable[];
   onDay: (date: string) => void;
 }) {
   const start = new Date(year, month, 1);
@@ -4558,6 +4585,10 @@ function MonthCalendar({
           const date = dateString(day);
           const renewals = data.renewals.filter((r) => r.due_date === date);
           const events = data.events.filter((e) => e.event_date === date);
+          const pending = receivables.filter(
+            ({ item }) => item.occurred_on === date,
+          );
+          const count = renewals.length + events.length + pending.length;
           return (
             <button
               aria-pressed={selected === date}
@@ -4568,7 +4599,16 @@ function MonthCalendar({
             >
               <span className="day-number">{day}</span>
               <div className="day-items">
-                {renewals.slice(0, 2).map((r) => (
+                {pending.slice(0, 2).map(({ item, details }) => (
+                  <span
+                    className="day-chip receivable"
+                    key={item.id}
+                    title={"Cobrar a " + details.debtor}
+                  >
+                    Cobrar a {details.debtor}
+                  </span>
+                ))}
+                {renewals.slice(0, Math.max(0, 2 - pending.length)).map((r) => (
                   <span
                     className="day-chip renewal"
                     key={r.id}
@@ -4578,18 +4618,18 @@ function MonthCalendar({
                     {getClient(data, r.client_id)?.company_name}
                   </span>
                 ))}
-                {events.slice(0, Math.max(0, 2 - renewals.length)).map((e) => (
-                  <span
-                    className={`day-chip event ${e.completed ? "complete" : ""}`}
-                    key={e.id}
-                    title={e.title}
-                  >
-                    {e.title}
-                  </span>
-                ))}
-                {renewals.length + events.length > 2 && (
-                  <small>+{renewals.length + events.length - 2} más</small>
-                )}
+                {events
+                  .slice(0, Math.max(0, 2 - renewals.length - pending.length))
+                  .map((e) => (
+                    <span
+                      className={`day-chip event ${e.completed ? "complete" : ""}`}
+                      key={e.id}
+                      title={e.title}
+                    >
+                      {e.title}
+                    </span>
+                  ))}
+                {count > 2 && <small>+{count - 2} más</small>}
               </div>
             </button>
           );
@@ -4601,6 +4641,9 @@ function MonthCalendar({
         </span>
         <span>
           <i className="dot purple" /> Eventos y entregas
+        </span>
+        <span>
+          <i className="dot receivable" /> Cobros
         </span>
       </div>
     </div>

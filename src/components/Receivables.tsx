@@ -1,30 +1,23 @@
 import { Check, Pencil, Plus } from "lucide-react";
 import { money, prettyDate, today } from "../lib/dates";
-import { readReceivable } from "../lib/receivables";
+import { readReceivable, type PendingReceivable } from "../lib/receivables";
 import type { Client, Transaction } from "../lib/types";
 
 export function Receivables({
-  transactions,
+  pending,
   day,
   busy,
   onAdd,
   onEdit,
   onCollect,
 }: {
-  transactions: Transaction[];
+  pending: PendingReceivable[];
   day: string;
   busy: boolean;
   onAdd: () => void;
   onEdit: (item: Transaction) => void;
   onCollect: (item: Transaction) => void;
 }) {
-  const pending = transactions
-    .flatMap((item) => {
-      const details = readReceivable(item);
-      return details ? [{ item, details }] : [];
-    })
-    .sort((a, b) => a.item.occurred_on.localeCompare(b.item.occurred_on));
-
   return (
     <section className="panel receivables">
       <header className="receivables-header">

@@ -43,3 +43,19 @@ export function settlement(details: ReceivableDetails, receivedOn: string) {
     occurred_on: receivedOn,
   };
 }
+
+export type PendingReceivable = {
+  item: Transaction;
+  details: ReceivableDetails;
+};
+
+export function listReceivables(
+  transactions: Transaction[],
+): PendingReceivable[] {
+  return transactions
+    .flatMap((item) => {
+      const details = readReceivable(item);
+      return details ? [{ item, details }] : [];
+    })
+    .sort((a, b) => a.item.occurred_on.localeCompare(b.item.occurred_on));
+}

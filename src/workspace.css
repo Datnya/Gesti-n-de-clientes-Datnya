@@ -1123,3 +1123,23 @@
     grid-row: 2;
   }
 }
+
+.receivable-goal > svg {
+  color: #aabdff;
+  flex: none;
+}
+.receivable-goal .small-add {
+  flex: none;
+}
+.planner .day-chip.receivable {
+  background: #2b3450;
+  color: #c6d1ff;
+}
+.planner .dot.receivable {
+  background: #aabdff;
+}
+@media (max-width: 680px) {
+  .planner .day-chip.receivable {
+    background: #aabdff;
+  }
+}

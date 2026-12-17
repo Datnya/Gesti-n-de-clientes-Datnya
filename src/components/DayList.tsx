@@ -1,9 +1,19 @@
-import { CalendarDays, Check, Pencil, Plus, Repeat2 } from "lucide-react";
-import type { CalendarEvent, Data, Renewal } from "../lib/types";
+import {
+  CalendarDays,
+  Check,
+  Pencil,
+  Plus,
+  Repeat2,
+  Wallet,
+} from "lucide-react";
+import type { CalendarEvent, Data, Renewal, Transaction } from "../lib/types";
 import { money, prettyDate, today } from "../lib/dates";
+import type { PendingReceivable } from "../lib/receivables";
 import { readNotes } from "../lib/workspace";
 type Props = {
   date: string;
+  receivables: PendingReceivable[];
+  collect: (item: Transaction) => void;
   data: Data;
   events: CalendarEvent[];
   busy: boolean;
@@ -17,6 +27,8 @@ export function DayList({
   date,
   data,
   events,
+  receivables,
+  collect,
   busy,
   add,
   edit,
@@ -28,7 +40,7 @@ export function DayList({
     .filter((e) => e.event_date === date)
     .sort((a, b) => Number(a.completed) - Number(b.completed));
   const due = data.renewals.filter((r) => r.due_date === date);
-  const total = items.length + due.length;
+  const total = items.length + due.length + receivables.length;
   const done = items.filter((e) => e.completed).length;
   const company = (id: string | null) =>
     data.clients.find((c) => c.id === id)?.company_name;
@@ -58,6 +70,25 @@ export function DayList({
           {done} de {total} completados
         </div>
       )}
+      {receivables.map(({ item, details }) => (
+        <div className="goal-row receivable-goal" key={item.id}>
+          <Wallet size={19} aria-hidden />
+          <div className="goal-name">
+            <span>Cobrar a {details.debtor}</span>
+            <small>
+              {money(Number(item.amount), item.currency)}
+              {details.concept && " · " + details.concept}
+            </small>
+          </div>
+          <button
+            className="small-add"
+            onClick={() => collect(item)}
+            disabled={busy}
+          >
+            Registrar cobro
+          </button>
+        </div>
+      ))}
       {due.map((r) => (
         <div className="goal-row due-row" key={r.id}>
           <CalendarDays size={19} />

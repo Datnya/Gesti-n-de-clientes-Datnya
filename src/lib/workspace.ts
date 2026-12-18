@@ -1,3 +1,4 @@
+import type { GoalRule } from "./goals.ts";
 import { readReceivable } from "./receivables.ts";
 import { netReceipt, receiptDetails } from "./receipts.ts";
 import { calculateSupport, chargeTotal, itemizedCharge } from "./annual.ts";
@@ -26,15 +27,21 @@ export type PaymentRule = {
     }
   >;
 };
-type Settings = { activity?: Activity; months?: string[]; rule?: PaymentRule };
+type Settings = {
+  activity?: Activity;
+  months?: string[];
+  rule?: PaymentRule;
+  goal?: GoalRule;
+};
 export function encodeNotes(notes: string | null, settings: Settings) {
   if (
     !settings.months &&
+    !settings.goal &&
     (!settings.activity || settings.activity === "auto") &&
     !notes?.startsWith(prefix)
   )
     return notes;
-  return prefix + JSON.stringify({ notes, ...settings });
+  return prefix + JSON.stringify({ notes: notes ?? null, ...settings });
 }
 export function readNotes(
   raw: string | null,
@@ -54,12 +61,13 @@ export function readNotes(
           activity: value.activity,
           months: value.months,
           rule: value.rule,
+          goal: value.goal,
         };
     } catch {
       /* preserve plain text */
     }
   }
-  return { notes: raw };
+  return { notes: raw ?? null };
 }
 export function activeClient(c: Client, data: Data, day: string) {
   const state = readNotes(c.notes).activity;

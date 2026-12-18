@@ -1,4 +1,10 @@
 import {
+  agendaKey,
+  lastPlannedDate,
+  recurrenceLabel,
+  type AgendaEvent,
+} from "../lib/goals";
+import {
   CalendarDays,
   Check,
   Pencil,
@@ -6,7 +12,7 @@ import {
   Repeat2,
   Wallet,
 } from "lucide-react";
-import type { CalendarEvent, Data, Renewal, Transaction } from "../lib/types";
+import type { Data, Renewal, Transaction } from "../lib/types";
 import { money, prettyDate, today } from "../lib/dates";
 import type { PendingReceivable } from "../lib/receivables";
 import { readNotes } from "../lib/workspace";
@@ -15,11 +21,11 @@ type Props = {
   receivables: PendingReceivable[];
   collect: (item: Transaction) => void;
   data: Data;
-  events: CalendarEvent[];
+  events: AgendaEvent[];
   busy: boolean;
   add: () => void;
-  edit: (e: CalendarEvent) => void;
-  toggle: (e: CalendarEvent) => void;
+  edit: (e: AgendaEvent) => void;
+  toggle: (e: AgendaEvent) => void;
   pay: (r: Renewal) => void;
   open: (r: Renewal) => void;
 };
@@ -103,10 +109,12 @@ export function DayList({
       ))}
       {items.map((e) => {
         const info = readNotes(e.notes);
+        const repeat = recurrenceLabel(e);
+        const planned = lastPlannedDate(e, date);
         const amount = info.rule?.paid[e.event_date.slice(0, 7)] ?? info.rule;
         return (
           <div
-            key={e.id}
+            key={agendaKey(e)}
             className={"goal-row" + (e.completed ? " is-done" : "")}
           >
             <button
@@ -126,7 +134,7 @@ export function DayList({
             >
               <span>{e.title}</span>
               <small>
-                {info.months && <Repeat2 size={13} />}
+                {(info.months || repeat) && <Repeat2 size={13} />}
                 {[
                   info.months
                     ? info.rule?.frequency === "yearly"
@@ -137,6 +145,8 @@ export function DayList({
                         deadline: "Entrega",
                         meeting: "Reunión",
                       }[e.kind],
+                  repeat,
+                  planned && "Reprogramado del " + prettyDate(planned),
                   amount && money(amount.amount, amount.currency),
                   company(e.client_id),
                   info.notes,
@@ -147,7 +157,13 @@ export function DayList({
             </button>
             <button
               className="icon-button"
-              title={info.months ? "Editar pago recurrente" : "Editar objetivo"}
+              title={
+                info.months
+                  ? "Editar pago recurrente"
+                  : repeat
+                    ? "Editar serie de objetivos"
+                    : "Editar objetivo"
+              }
               onClick={() => edit(e)}
             >
               <Pencil size={15} />

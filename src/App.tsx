@@ -1,4 +1,14 @@
 import {
+  agendaEvents,
+  agendaKey,
+  goalUpdate,
+  frequencyLabels,
+  weekdays,
+  type Frequency,
+  type GoalRule,
+  type AgendaEvent,
+} from "./lib/goals";
+import {
   CollectionFields,
   ReceivableFields,
   Receivables,
@@ -40,7 +50,6 @@ import {
   activeClient,
   matches,
   monthlyNet,
-  monthEvents,
   toggleValues,
   type Activity,
 } from "./lib/workspace";
@@ -476,15 +485,16 @@ export default function App() {
     [data.transactions],
   );
   const visibleEvents = useMemo(
-    () => monthEvents(data.events, year, month),
-    [year, month, data.events],
+    () => agendaEvents(data.events, year, month, day),
+    [year, month, data.events, day],
   );
   const currentEvents = useMemo(
     () =>
-      monthEvents(
+      agendaEvents(
         data.events,
         parseDay(day).getFullYear(),
         parseDay(day).getMonth(),
+        day,
       ),
     [data.events, day],
   );
@@ -535,7 +545,7 @@ export default function App() {
     setAgenda(date);
     setCalendarMode("month");
   }
-  function dayList(date: string, events: CalendarEvent[]) {
+  function dayList(date: string, events: AgendaEvent[]) {
     return (
       <DayList
         date={date}
@@ -869,26 +879,35 @@ export default function App() {
             type: "renewal" as const,
             days: daysUntil(r.due_date),
           })),
-        ...[
-          ...data.events.filter((e) => !readNotes(e.notes).months),
-          ...[-1, 0, 1].flatMap((offset) => {
+        ...Array.from(
+          {
+            length:
+              2 +
+              Math.ceil(
+                Math.max(1, ...data.events.map((e) => e.remind_days)) / 28,
+              ),
+          },
+          (_, i) => i - 1,
+        )
+          .flatMap((offset) => {
             const d = new Date(
               parseDay(day).getFullYear(),
               parseDay(day).getMonth() + offset,
               1,
             );
-            return monthEvents(
-              data.events.filter((e) => readNotes(e.notes).months),
+            return agendaEvents(
+              data.events,
               d.getFullYear(),
               d.getMonth(),
+              day,
             );
-          }),
-        ]
+          })
           .filter(
-            (e) => !e.completed && daysUntil(e.event_date) <= e.remind_days,
+            (e) =>
+              !e.completed && daysUntil(e.event_date, day) <= e.remind_days,
           )
           .map((e) => ({
-            id: e.id,
+            id: agendaKey(e),
             date: e.event_date,
             title: e.title,
             type: "event" as const,
@@ -1630,6 +1649,36 @@ export default function App() {
       }
 
       const date = fromForm(form, "event_date");
+      const previous = editor.item as CalendarEvent | undefined;
+      const meta = readNotes(previous?.notes ?? null);
+      const frequency = fromForm(form, "frequency") as Frequency;
+      const completed =
+        frequency === "once" &&
+        (form.elements.namedItem("completed") as HTMLInputElement)?.checked ===
+          true;
+      const rule: GoalRule = {
+        frequency,
+        weekday:
+          frequency === "weekly"
+            ? Number(fromForm(form, "weekday"))
+            : parseDay(date).getDay(),
+        completedOn: completed
+          ? previous?.completed
+            ? (meta.goal?.completedOn ?? previous.event_date)
+            : today()
+          : undefined,
+        completions: { ...meta.goal?.completions },
+      };
+      if (
+        frequency !== "once" &&
+        previous?.completed &&
+        (meta.goal?.frequency ?? "once") === "once"
+      ) {
+        rule.completions[previous.event_date] = {
+          date: meta.goal?.completedOn ?? previous.event_date,
+          title: previous.title,
+        };
+      }
       const saved = await save(
         "calendar_events",
         {
@@ -1638,10 +1687,8 @@ export default function App() {
           title: fromForm(form, "title"),
           event_date: fromForm(form, "event_date"),
           remind_days: Number(fromForm(form, "remind_days")),
-          notes: optional(fromForm(form, "notes")),
-          completed:
-            (form.elements.namedItem("completed") as HTMLInputElement)
-              ?.checked ?? false,
+          notes: encodeNotes(optional(fromForm(form, "notes")), { goal: rule }),
+          completed,
         },
         id,
       );
@@ -1650,11 +1697,17 @@ export default function App() {
         view === "calendar" &&
         (!id || date !== (editor.item as CalendarEvent).event_date)
       )
-        selectDate(date);
+        selectDate(completed || date < today() ? today() : date);
     }
   }
-  async function toggleEvent(event: CalendarEvent) {
-    await save("calendar_events", toggleValues(event), event.id);
+  async function toggleEvent(event: AgendaEvent) {
+    const source = data.events.find((item) => item.id === event.id);
+    if (source)
+      await save(
+        "calendar_events",
+        goalUpdate(source, event, today()),
+        event.id,
+      );
   }
 
   async function deleteEditorItem() {
@@ -1687,8 +1740,10 @@ export default function App() {
         tables[editor.kind],
         editor.item.id,
         editor.kind === "event" &&
-          readNotes((editor.item as CalendarEvent).notes).months
-          ? "toda la serie mensual"
+          (readNotes((editor.item as CalendarEvent).notes).months ||
+            (readNotes((editor.item as CalendarEvent).notes).goal?.frequency ??
+              "once") !== "once")
+          ? "toda la serie y su historial"
           : editor.kind === "credential"
             ? "este acceso"
             : "este registro",
@@ -3115,7 +3170,7 @@ export default function App() {
                     <div className="year-grid">
                       {Array.from({ length: 12 }, (_, index) => {
                         const count =
-                          monthEvents(data.events, year, index).length +
+                          agendaEvents(data.events, year, index, day).length +
                           pendingReceivables.filter(({ item }) =>
                             item.occurred_on.startsWith(
                               year + "-" + String(index + 1).padStart(2, "0"),
@@ -4496,7 +4551,16 @@ function EventFields({
   clients: Client[];
 }) {
   const meta = readNotes(item?.notes ?? null);
-
+  const [frequency, setFrequency] = useState<Frequency>(
+    meta.goal?.frequency ?? "once",
+  );
+  const [date, setDate] = useState(item?.event_date ?? today());
+  const [weekday, setWeekday] = useState(
+    meta.goal?.weekday ?? parseDay(date).getDay(),
+  );
+  const [manualWeekday, setManualWeekday] = useState(
+    Boolean(meta.goal?.frequency === "weekly"),
+  );
   return (
     <>
       <div className="form-grid">
@@ -4517,34 +4581,83 @@ function EventFields({
             label,
           }))}
         />
-        <Field
-          label="Fecha"
-          name="event_date"
-          type="date"
-          defaultValue={item?.event_date ?? today()}
-          required
-        />
+        <label className="field">
+          <span>
+            {frequency === "once" ? "Fecha" : "Comenzar desde"} <b>*</b>
+          </span>
+          <input
+            name="event_date"
+            type="date"
+            min="2000-01-01"
+            required
+            value={date}
+            onChange={(e) => {
+              setDate(e.target.value);
+              if (e.target.value && !manualWeekday)
+                setWeekday(parseDay(e.target.value).getDay());
+            }}
+          />
+        </label>
+        <label className="field">
+          <span>Repetición</span>
+          <select
+            name="frequency"
+            value={frequency}
+            onChange={(e) => setFrequency(e.target.value as Frequency)}
+          >
+            {Object.entries(frequencyLabels).map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
+        {frequency === "weekly" && (
+          <label className="field">
+            <span>Día de la semana</span>
+            <select
+              name="weekday"
+              value={weekday}
+              onChange={(e) => {
+                setWeekday(Number(e.target.value));
+                setManualWeekday(true);
+              }}
+            >
+              {weekdays.map((label, index) => (
+                <option key={index} value={index}>
+                  {label[0].toUpperCase() + label.slice(1)}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {frequency === "monthly" && (
+          <p className="form-hint">
+            Se repetirá el día {parseDay(date).getDate() || "elegido"} de cada
+            mes.
+          </p>
+        )}
         <Field
           label="Avisar antes (días)"
           name="remind_days"
           type="number"
-          defaultValue={item?.remind_days ?? 7}
+          defaultValue={item?.remind_days ?? (frequency === "once" ? 7 : 0)}
           min={0}
           max={365}
           required
         />
       </div>
-
       <Notes value={meta.notes} />
-
-      <label className="checkbox-field">
-        <input
-          name="completed"
-          type="checkbox"
-          defaultChecked={item?.completed ?? false}
-        />{" "}
-        Marcar como completado
-      </label>
+      {frequency === "once" && (
+        <label className="checkbox-field">
+          <input
+            name="completed"
+            type="checkbox"
+            defaultChecked={item?.completed ?? false}
+          />{" "}
+          Marcar como completado
+        </label>
+      )}
     </>
   );
 }
@@ -4623,7 +4736,7 @@ function MonthCalendar({
                   .map((e) => (
                     <span
                       className={`day-chip event ${e.completed ? "complete" : ""}`}
-                      key={e.id}
+                      key={agendaKey(e)}
                       title={e.title}
                     >
                       {e.title}

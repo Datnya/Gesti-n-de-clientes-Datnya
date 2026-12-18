@@ -21,7 +21,7 @@ type Entry = {
   year: number;
   currency: Currency;
   lines: ChargeLine[];
-  edit: () => void;
+  edit?: () => void;
   label: string;
   serviceOnly?: boolean;
   empty?: boolean;
@@ -109,7 +109,7 @@ export function ReceiptHistory({
       year: Number(item.occurred_on.slice(0, 4)),
       currency: item.currency,
       lines,
-      edit: () => onEdit(item),
+      edit: "receivablePayment" in item ? undefined : () => onEdit(item),
       label,
     };
   });
@@ -158,7 +158,9 @@ export function ReceiptHistory({
         <p className="muted-small">Aún no hay cobros registrados.</p>
       )}
       {years.map((year) => {
-        const items = recorded.filter((entry) => entry.year === year);
+        const items = recorded.filter(
+          (entry) => entry.year === year && entry.edit,
+        );
         const legacy = old.filter((entry) => entry.year === year);
         return (
           <section className="receipt-year" key={year}>
@@ -202,13 +204,15 @@ export function ReceiptHistory({
                     ) : (
                       <span>Fecha de cobro pendiente</span>
                     )}
-                    <button
-                      className="icon-button"
-                      aria-label={"Editar " + entry.label}
-                      onClick={entry.edit}
-                    >
-                      <Pencil size={14} />
-                    </button>
+                    {entry.edit && (
+                      <button
+                        className="icon-button"
+                        aria-label={"Editar " + entry.label}
+                        onClick={entry.edit}
+                      >
+                        <Pencil size={14} />
+                      </button>
+                    )}
                   </div>
                   <ul>
                     {entry.lines.map((line) => (

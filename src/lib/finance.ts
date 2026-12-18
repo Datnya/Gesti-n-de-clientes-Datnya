@@ -1,4 +1,4 @@
-import { readReceivable } from "./receivables.ts";
+import { readReceivable, receivableIncome } from "./receivables.ts";
 import type { Currency, Data, Transaction } from "./types";
 import { readNotes } from "./workspace.ts";
 
@@ -11,14 +11,18 @@ export const categories = [
   "Aplicativo",
   "Herramientas adicionales",
 ];
-export type FinanceRow = Transaction & { schedule?: string };
+export type FinanceRow = Transaction & {
+  schedule?: string;
+  receivablePayment?: string;
+};
 
 // Each settled occurrence lives with its rule, so a single save updates both views.
 // Keep a snapshot per month so later edits cannot reprice past expenses.
 export function financeRows(data: Data, period: string, day: string) {
-  const rows: FinanceRow[] = data.transactions.filter(
-    (t) => !readReceivable(t),
-  );
+  const rows: FinanceRow[] = [
+    ...data.transactions.filter((t) => !readReceivable(t)),
+    ...receivableIncome(data.transactions),
+  ];
   for (const event of data.events) {
     const { rule } = readNotes(event.notes);
     if (!rule) continue;

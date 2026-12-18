@@ -1143,3 +1143,22 @@
     background: #aabdff;
   }
 }
+.planner .day-chip.follow-up {
+  background: #3e3450;
+  color: #ddc4ff;
+}
+.planner .dot.follow-up {
+  background: #c09aee;
+}
+.receivable-paid {
+  display: block;
+  font-size: 10px;
+  color: #a7ddc6;
+  font-weight: 400;
+  margin-top: 3px;
+}
+@media (max-width: 680px) {
+  .planner .day-chip.follow-up {
+    background: #c09aee;
+  }
+}

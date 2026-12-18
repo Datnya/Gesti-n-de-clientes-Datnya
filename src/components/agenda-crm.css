@@ -400,3 +400,141 @@
     padding: 14px 16px;
   }
 }
+
+.crm-header-actions,
+.crm-dialog-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.crm-header-actions {
+  justify-content: flex-end;
+}
+.crm-header-actions .button {
+  white-space: nowrap;
+}
+.crm-dialog-actions {
+  justify-content: flex-end;
+}
+.crm-dialog-actions .button {
+  white-space: nowrap;
+}
+.crm-autotext {
+  resize: none;
+  overflow: hidden;
+  min-height: 40px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+.crm-choice {
+  position: relative;
+}
+.crm-combo {
+  min-width: 0;
+}
+.crm-combo > button {
+  width: 100%;
+  min-height: 38px;
+  background: #1b1d20;
+  border: 1px solid #34373d;
+  padding: 10px 12px;
+  border-radius: 8px;
+  color: inherit;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  text-align: left;
+  font-size: 12px;
+}
+.crm-combo-menu {
+  border: 1px solid #41444a;
+  background: #22252a;
+  border-radius: 9px;
+  padding: 8px;
+  margin-top: 6px;
+}
+.crm-combo-menu input {
+  margin-bottom: 6px;
+}
+.crm-combo-options {
+  max-height: 200px;
+  overflow: auto;
+  display: grid;
+  gap: 2px;
+}
+.crm-combo-options button {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
+  text-align: left;
+  padding: 8px 10px;
+  border-radius: 6px;
+  white-space: normal;
+}
+.crm-combo-options button:hover,
+.crm-combo-options button[aria-selected="true"] {
+  background: #3d3024;
+  color: #ffb375;
+}
+.crm-profile-title {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 0 22px;
+  border-bottom: 1px solid #373a40;
+}
+.crm-profile-title > div {
+  flex: 1;
+  min-width: 0;
+}
+.crm-profile-title h3 {
+  margin: 0;
+  font-size: 18px;
+  overflow-wrap: anywhere;
+}
+.crm-profile-title > div span {
+  font-size: 12px;
+  color: #b5bdc7;
+}
+.crm-profile dl {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px 18px;
+  margin: 20px 0;
+}
+.crm-profile dl div {
+  min-width: 0;
+}
+.crm-profile dt {
+  color: #aeb6c1;
+  font-size: 11px;
+  margin-bottom: 4px;
+}
+.crm-profile dd {
+  margin: 0;
+  font-size: 13px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.crm-profile .crm-phase-pill {
+  flex: none;
+}
+@media (max-width: 760px) {
+  .crm-header {
+    flex-wrap: wrap;
+  }
+  .crm-header-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+  .crm-profile dl {
+    gap: 12px;
+  }
+  .crm-dialog-actions .button {
+    font-size: 11px;
+  }
+}

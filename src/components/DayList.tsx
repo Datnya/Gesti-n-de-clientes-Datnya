@@ -14,11 +14,15 @@ import {
 } from "lucide-react";
 import type { Data, Renewal, Transaction } from "../lib/types";
 import { money, prettyDate, today } from "../lib/dates";
+import type { FollowUp } from "../lib/prospect-details";
 import type { PendingReceivable } from "../lib/receivables";
 import { readNotes } from "../lib/workspace";
 type Props = {
   date: string;
   receivables: PendingReceivable[];
+  followUps: FollowUp[];
+  openProspect: (id: string) => void;
+  completeFollowUp: (item: FollowUp) => void;
   collect: (item: Transaction) => void;
   data: Data;
   events: AgendaEvent[];
@@ -34,6 +38,9 @@ export function DayList({
   data,
   events,
   receivables,
+  followUps,
+  openProspect,
+  completeFollowUp,
   collect,
   busy,
   add,
@@ -46,8 +53,11 @@ export function DayList({
     .filter((e) => e.event_date === date)
     .sort((a, b) => Number(a.completed) - Number(b.completed));
   const due = data.renewals.filter((r) => r.due_date === date);
-  const total = items.length + due.length + receivables.length;
-  const done = items.filter((e) => e.completed).length;
+  const total =
+    items.length + due.length + receivables.length + followUps.length;
+  const done =
+    items.filter((e) => e.completed).length +
+    followUps.filter((f) => f.completed).length;
   const company = (id: string | null) =>
     data.clients.find((c) => c.id === id)?.company_name;
   return (
@@ -76,6 +86,41 @@ export function DayList({
           {done} de {total} completados
         </div>
       )}
+      {followUps.map((f) => (
+        <div
+          key={f.id}
+          className={"goal-row" + (f.completed ? " is-done" : "")}
+        >
+          <button
+            type="button"
+            className="goal-check"
+            role="checkbox"
+            aria-label={"Realizar seguimiento a " + f.prospect.name}
+            aria-checked={f.completed}
+            disabled={busy || f.completed}
+            onClick={() => completeFollowUp(f)}
+          >
+            {f.completed && <Check size={15} />}
+          </button>
+          <button
+            type="button"
+            className="goal-name"
+            onClick={() => openProspect(f.prospect.id)}
+          >
+            <span>Realizar seguimiento a {f.prospect.name}</span>
+            <small>
+              {[f.prospect.company, f.action].filter(Boolean).join(" · ")}
+            </small>
+          </button>
+          <button
+            type="button"
+            className="small-add"
+            onClick={() => openProspect(f.prospect.id)}
+          >
+            Ver ficha
+          </button>
+        </div>
+      ))}
       {receivables.map(({ item, details }) => (
         <div className="goal-row receivable-goal" key={item.id}>
           <Wallet size={19} aria-hidden />

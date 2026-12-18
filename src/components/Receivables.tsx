@@ -51,6 +51,15 @@ export function Receivables({
             </div>
             <strong className="receivable-amount">
               {money(Number(item.amount), item.currency)}
+              {!!details.payments?.length && (
+                <small className="receivable-paid">
+                  Recibido:{" "}
+                  {money(
+                    details.payments.reduce((sum, p) => sum + p.amount, 0),
+                    item.currency,
+                  )}
+                </small>
+              )}
             </strong>
             <div className="receivable-actions">
               <button
@@ -66,7 +75,7 @@ export function Receivables({
                 onClick={() => onCollect(item)}
                 disabled={busy}
               >
-                <Check size={15} /> Marcar como pagado
+                <Check size={15} /> Registrar abono o pago
               </button>
             </div>
           </li>
@@ -136,7 +145,18 @@ export function ReceivableFields({
       </label>
       <label className="field">
         <span>Moneda</span>
-        <select name="currency" defaultValue={item?.currency ?? "PEN"}>
+        {!!details?.payments?.length && (
+          <input
+            type="hidden"
+            name="currency"
+            value={item?.currency ?? "PEN"}
+          />
+        )}
+        <select
+          name="currency"
+          disabled={!!details?.payments?.length}
+          defaultValue={item?.currency ?? "PEN"}
+        >
           <option value="PEN">Soles (PEN)</option>
           <option value="USD">Dólares (USD)</option>
         </select>
@@ -171,6 +191,20 @@ export function CollectionFields({ item }: { item: Transaction }) {
       </p>
       <label className="field">
         <span>
+          Importe recibido <b>*</b>
+        </span>
+        <input
+          name="received_amount"
+          type="number"
+          min=".01"
+          max={Number(item.amount)}
+          step=".01"
+          defaultValue={item.amount}
+          required
+        />
+      </label>
+      <label className="field">
+        <span>
           Fecha real del pago <b>*</b>
         </span>
         <input
@@ -182,7 +216,8 @@ export function CollectionFields({ item }: { item: Transaction }) {
         />
       </label>
       <p className="form-hint">
-        El importe entrará a Finanzas en la fecha en que lo recibiste.
+        El importe entrará a Finanzas en la fecha real del abono. El saldo
+        restante seguirá como pendiente.
       </p>
     </>
   );

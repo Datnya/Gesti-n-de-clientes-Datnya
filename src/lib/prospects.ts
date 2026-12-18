@@ -60,7 +60,7 @@ export function draftTemplate(
 
   const introduction = "Hola, soy Datnya, desarrolladora independiente." +
     (company ? " Te escribo por el trabajo de " + company + "." : "") + context;
-  if (prospect.segment === "Agencia") {
+  if (/^Agencia/i.test(prospect.segment ?? "")) {
     return introduction + " Colaboro con agencias en desarrollo web, software e integraciones." +
       " ¿Suelen pedir apoyo externo cuando tienen varios proyectos a la vez?";
   }

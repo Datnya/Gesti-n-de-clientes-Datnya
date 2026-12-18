@@ -1,3 +1,9 @@
+import { useProspects } from "./components/useProspects";
+import {
+  followUps,
+  completedFollowUp,
+  type FollowUp,
+} from "./lib/prospect-details";
 import {
   agendaEvents,
   agendaKey,
@@ -19,7 +25,7 @@ import {
   type PendingReceivable,
   pendingCategory,
   readReceivable,
-  settlement,
+  collectAmount,
 } from "./lib/receivables";
 import { ClientReceiptForm } from "./components/ClientReceiptForm";
 import {
@@ -453,6 +459,8 @@ function Empty({
 
 export default function App() {
   const [session, setSession] = useState<Session | null>(null);
+  const crm = useProspects(session?.user.id);
+  const [prospectToOpen, setProspectToOpen] = useState<string | null>(null);
   const [settingPassword, setSettingPassword] = useState(passwordLinkPending);
   const [authReady, setAuthReady] = useState(!configured);
   const [data, setData] = useState<Data>(configured ? emptyData : demoData);
@@ -483,6 +491,10 @@ export default function App() {
   const pendingReceivables = useMemo(
     () => listReceivables(data.transactions),
     [data.transactions],
+  );
+  const prospectFollowUps = useMemo(
+    () => followUps(crm.rows, day),
+    [crm.rows, day],
   );
   const visibleEvents = useMemo(
     () => agendaEvents(data.events, year, month, day),
@@ -549,6 +561,13 @@ export default function App() {
     return (
       <DayList
         date={date}
+        followUps={prospectFollowUps.filter((item) => item.date === date)}
+        openProspect={(id) => {
+          openView("clients");
+          setClientView("crm");
+          setProspectToOpen(id);
+        }}
+        completeFollowUp={(item) => void completeProspectFollowUp(item)}
         receivables={pendingReceivables.filter(
           ({ item }) => item.occurred_on === date,
         )}
@@ -861,6 +880,15 @@ export default function App() {
   const alerts = useMemo(
     () =>
       [
+        ...prospectFollowUps
+          .filter((f) => !f.completed && f.date <= day)
+          .map((f) => ({
+            id: f.id,
+            date: f.date,
+            title: "Realizar seguimiento a " + f.prospect.name,
+            type: "prospect" as const,
+            days: 0,
+          })),
         ...pendingReceivables
           .filter(({ item }) => item.occurred_on <= day)
           .map(({ item, details }) => ({
@@ -914,7 +942,7 @@ export default function App() {
             days: daysUntil(e.event_date),
           })),
       ].sort((a, b) => a.date.localeCompare(b.date)),
-    [data, day, pendingReceivables],
+    [data, day, pendingReceivables, prospectFollowUps],
   );
 
   const selectedClient = getClient(data, selectedClientId);
@@ -1051,6 +1079,41 @@ export default function App() {
     return true;
   }
 
+  async function completeProspectFollowUp(follow: FollowUp) {
+    if (
+      !session ||
+      !supabase ||
+      busy ||
+      follow.completed ||
+      !follow.prospect.follow_on
+    )
+      return;
+    if (!window.confirm("¿Marcar el seguimiento como realizado hoy?")) return;
+    setBusy(true);
+    try {
+      const p = follow.prospect;
+      const query = supabase
+        .from("prospects")
+        .update(completedFollowUp(p, today()))
+        .eq("id", p.id)
+        .eq("owner_id", session.user.id)
+        .eq("follow_on", p.follow_on);
+      const { data: row, error } = await (
+        p.notes == null ? query.is("notes", null) : query.eq("notes", p.notes)
+      )
+        .select("*")
+        .maybeSingle();
+      if (error || !row) {
+        setToast("No se pudo completar el seguimiento. Actualiza la ficha.");
+        crm.reload();
+        return;
+      }
+      crm.apply(row);
+      setToast("Seguimiento realizado");
+    } finally {
+      setBusy(false);
+    }
+  }
   async function changePending(
     item: Transaction,
     values: Record<string, unknown> | null,
@@ -1361,6 +1424,7 @@ export default function App() {
             fromForm(form, "receivable_type") === "client" ? "client" : "loan",
           debtor,
           concept: fromForm(form, "concept"),
+          payments: item ? readReceivable(item)?.payments : undefined,
         }),
         client_id: client?.id ?? null,
         amount,
@@ -1379,9 +1443,19 @@ export default function App() {
         setToast("Indica la fecha real en que recibiste el pago.");
         return;
       }
-      if (await changePending(item, settlement(details, date))) {
+      const payment = collectAmount(
+        item,
+        date,
+        Number(fromForm(form, "received_amount")),
+        crypto.randomUUID(),
+      );
+      if (!payment) {
+        setToast("El abono debe ser mayor a cero y no superar el saldo.");
+        return;
+      }
+      if (await changePending(item, payment)) {
         setPeriod(date.slice(0, 7));
-        setToast("Pago registrado como ingreso");
+        setToast("Abono registrado como ingreso");
       }
     } else if (editor.kind === "clientReceipt") {
       const previous = editor.item as Transaction | undefined;
@@ -1721,7 +1795,12 @@ export default function App() {
     if (editor.kind === "receivable") {
       if (
         window.confirm("¿Quitar este pendiente a cobrar?") &&
-        (await changePending(editor.item as Transaction, null))
+        (await changePending(
+          editor.item as Transaction,
+          readReceivable(editor.item as Transaction)?.payments?.length
+            ? { amount: 0 }
+            : null,
+        ))
       )
         setToast("Pendiente eliminado");
       return;
@@ -1754,6 +1833,7 @@ export default function App() {
 
   function openView(next: View) {
     setClientView("menu");
+    setProspectToOpen(null);
     setIndustryFilter("");
     setQuery("");
     setOnlyActive(false);
@@ -2157,6 +2237,9 @@ export default function App() {
                   <Prospects
                     key={session?.user.id ?? "preview"}
                     owner={session?.user.id}
+                    store={crm}
+                    selectedId={prospectToOpen}
+                    onOpened={() => setProspectToOpen(null)}
                   />
                 ) : !selectedClient ? (
                   <>
@@ -2995,7 +3078,11 @@ export default function App() {
                             transaction.currency,
                           )}
                         </strong>
-                        {transaction.schedule ? (
+                        {transaction.receivablePayment ? (
+                          <small className="muted-small">
+                            Abono registrado
+                          </small>
+                        ) : transaction.schedule ? (
                           <button
                             className="small-add"
                             title="Ver pago en el calendario"
@@ -3155,6 +3242,7 @@ export default function App() {
                       month={month}
                       data={{ ...data, events: visibleEvents }}
                       receivables={pendingReceivables}
+                      followUps={prospectFollowUps}
                       selected={agenda}
                       onDay={(date) => {
                         setAgenda(date);
@@ -3171,6 +3259,11 @@ export default function App() {
                       {Array.from({ length: 12 }, (_, index) => {
                         const count =
                           agendaEvents(data.events, year, index, day).length +
+                          prospectFollowUps.filter((f) =>
+                            f.date.startsWith(
+                              year + "-" + String(index + 1).padStart(2, "0"),
+                            ),
+                          ).length +
                           pendingReceivables.filter(({ item }) =>
                             item.occurred_on.startsWith(
                               year + "-" + String(index + 1).padStart(2, "0"),
@@ -4668,6 +4761,7 @@ function MonthCalendar({
   data,
   selected,
   receivables,
+  followUps,
   onDay,
 }: {
   year: number;
@@ -4675,6 +4769,7 @@ function MonthCalendar({
   data: Data;
   selected: string;
   receivables: PendingReceivable[];
+  followUps: FollowUp[];
   onDay: (date: string) => void;
 }) {
   const start = new Date(year, month, 1);
@@ -4701,7 +4796,9 @@ function MonthCalendar({
           const pending = receivables.filter(
             ({ item }) => item.occurred_on === date,
           );
-          const count = renewals.length + events.length + pending.length;
+          const follow = followUps.filter((f) => f.date === date);
+          const count =
+            renewals.length + events.length + pending.length + follow.length;
           return (
             <button
               aria-pressed={selected === date}
@@ -4712,27 +4809,48 @@ function MonthCalendar({
             >
               <span className="day-number">{day}</span>
               <div className="day-items">
-                {pending.slice(0, 2).map(({ item, details }) => (
+                {follow.slice(0, 2).map((f) => (
                   <span
-                    className="day-chip receivable"
-                    key={item.id}
-                    title={"Cobrar a " + details.debtor}
+                    key={f.id}
+                    className={
+                      "day-chip follow-up " + (f.completed ? "complete" : "")
+                    }
+                    title={"Realizar seguimiento a " + f.prospect.name}
                   >
-                    Cobrar a {details.debtor}
+                    Realizar seguimiento a {f.prospect.name}
                   </span>
                 ))}
-                {renewals.slice(0, Math.max(0, 2 - pending.length)).map((r) => (
-                  <span
-                    className="day-chip renewal"
-                    key={r.id}
-                    title={`${kindLabel[r.kind]} · ${getClient(data, r.client_id)?.company_name}`}
-                  >
-                    {kindLabel[r.kind]} ·{" "}
-                    {getClient(data, r.client_id)?.company_name}
-                  </span>
-                ))}
+                {pending
+                  .slice(0, Math.max(0, 2 - follow.length))
+                  .map(({ item, details }) => (
+                    <span
+                      className="day-chip receivable"
+                      key={item.id}
+                      title={"Cobrar a " + details.debtor}
+                    >
+                      Cobrar a {details.debtor}
+                    </span>
+                  ))}
+                {renewals
+                  .slice(0, Math.max(0, 2 - pending.length - follow.length))
+                  .map((r) => (
+                    <span
+                      className="day-chip renewal"
+                      key={r.id}
+                      title={`${kindLabel[r.kind]} · ${getClient(data, r.client_id)?.company_name}`}
+                    >
+                      {kindLabel[r.kind]} ·{" "}
+                      {getClient(data, r.client_id)?.company_name}
+                    </span>
+                  ))}
                 {events
-                  .slice(0, Math.max(0, 2 - renewals.length - pending.length))
+                  .slice(
+                    0,
+                    Math.max(
+                      0,
+                      2 - renewals.length - pending.length - follow.length,
+                    ),
+                  )
                   .map((e) => (
                     <span
                       className={`day-chip event ${e.completed ? "complete" : ""}`}
@@ -4757,6 +4875,9 @@ function MonthCalendar({
         </span>
         <span>
           <i className="dot receivable" /> Cobros
+        </span>
+        <span>
+          <i className="dot follow-up" /> CRM
         </span>
       </div>
     </div>

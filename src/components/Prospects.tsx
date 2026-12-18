@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type FormEvent,
@@ -9,12 +10,26 @@ import {
   CalendarClock,
   ChevronDown,
   MessageSquare,
-  Pencil,
+  Eye,
+  Download,
+  Trash2,
   Plus,
   Search,
   UsersRound,
   X,
 } from "lucide-react";
+import type { ProspectStore } from "./useProspects";
+import {
+  industries,
+  channels,
+  services,
+  contactInfo,
+  encodeContact,
+  exportRows,
+  prospectMeta,
+  encodeProspectMeta,
+} from "../lib/prospect-details";
+import { downloadExcel } from "../lib/excel";
 import { supabase } from "../lib/supabase";
 import { prettyDate, today } from "../lib/dates";
 import {
@@ -26,27 +41,181 @@ import {
   type Prospect,
 } from "../lib/prospects";
 
-const segments = ["Consultora", "Pyme con varias áreas", "Agencia", "Otro"];
-const services = [
-  "Desarrollo de software a medida",
-  "Plataforma de gestión",
-  "Página web",
-  "Automatización de procesos",
-  "Soporte y mantenimiento",
-  "Aplicativo",
-];
+type Draft = Partial<Prospect> & {
+  phone?: string;
+  email?: string;
+  extra?: string;
+};
+type FieldKey = keyof Draft;
+function AutoText(props: React.TextareaHTMLAttributes<HTMLTextAreaElement>) {
+  const ref = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    const e = ref.current;
+    if (e) {
+      e.style.height = "auto";
+      e.style.height = e.scrollHeight + 2 + "px";
+    }
+  }, [props.value]);
+  return (
+    <textarea
+      {...props}
+      ref={ref}
+      className={"crm-autotext " + (props.className ?? "")}
+      rows={props.rows ?? 1}
+    />
+  );
+}
+function ChoiceField({
+  label,
+  property,
+  value,
+  options,
+  change,
+  searchable = false,
+  empty = "Seleccionar",
+}: {
+  label: string;
+  property: FieldKey;
+  value: string;
+  options: string[];
+  change: (key: FieldKey, value: string) => void;
+  searchable?: boolean;
+  empty?: string;
+}) {
+  const [custom, setCustom] = useState(
+    Boolean(
+      value &&
+      !options.includes(value) &&
+      value !== "Otros" &&
+      value !== "Otro",
+    ),
+  );
+  const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState("");
+  const selected = custom
+    ? "__other__"
+    : value === "Otro" || value === "Otros"
+      ? "__other__"
+      : value;
+  const choose = (option: string) => {
+    const isOther = option === "__other__";
+    setCustom(isOther);
+    change(property, isOther ? "" : option);
+    setOpen(false);
+    setSearch("");
+  };
+  const matching = options.filter((option) =>
+    option
+      .toLocaleLowerCase("es")
+      .normalize("NFD")
+      .replace(/\p{M}/gu, "")
+      .includes(
+        search.toLocaleLowerCase("es").normalize("NFD").replace(/\p{M}/gu, ""),
+      ),
+  );
+  return (
+    <div className="field crm-choice">
+      <span>{label}</span>
+      {searchable ? (
+        <div className="crm-combo">
+          <button
+            type="button"
+            aria-label={label}
+            aria-expanded={open}
+            onClick={() => setOpen(!open)}
+          >
+            {selected === "__other__" ? "Otros" : value || empty}
+            <ChevronDown size={15} />
+          </button>
+          {open && (
+            <div className="crm-combo-menu">
+              <input
+                autoFocus
+                type="search"
+                aria-label={"Buscar " + label.toLowerCase()}
+                placeholder="Escribe el rubro…"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+              <div
+                className="crm-combo-options"
+                role="listbox"
+                aria-label={label}
+              >
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={!selected}
+                  onClick={() => choose("")}
+                >
+                  {empty}
+                </button>
+                {matching.map((option) => (
+                  <button
+                    key={option}
+                    type="button"
+                    role="option"
+                    aria-selected={selected === option}
+                    onClick={() => choose(option)}
+                  >
+                    {option}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={selected === "__other__"}
+                  onClick={() => choose("__other__")}
+                >
+                  Otros
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      ) : (
+        <select
+          name={property}
+          aria-label={label}
+          value={selected}
+          onChange={(e) => choose(e.target.value)}
+        >
+          <option value="">{empty}</option>
+          {options.map((option) => (
+            <option key={option}>{option}</option>
+          ))}
+          <option value="__other__">Otros</option>
+        </select>
+      )}
+      {(custom || selected === "__other__") && (
+        <AutoText
+          aria-label={"Especifica " + label.toLowerCase()}
+          data-custom="true"
+          required
+          value={custom ? value : ""}
+          placeholder="Especifica…"
+          onChange={(e) => {
+            setCustom(true);
+            change(property, e.target.value);
+          }}
+        />
+      )}
+    </div>
+  );
+}
 
-type Draft = Partial<Prospect>;
 function Dialog({
   title,
   busy,
   onClose,
   children,
+  headerAction,
 }: {
   title: string;
   busy: boolean;
   onClose: () => void;
   children: ReactNode;
+  headerAction?: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -66,15 +235,18 @@ function Dialog({
     >
       <header className="crm-dialog-header">
         <h2 id="crm-modal-title">{title}</h2>
-        <button
-          type="button"
-          className="icon-button"
-          aria-label="Cerrar"
-          disabled={busy}
-          onClick={onClose}
-        >
-          <X size={20} />
-        </button>
+        <div className="crm-dialog-actions">
+          {headerAction}
+          <button
+            type="button"
+            className="icon-button"
+            aria-label="Cerrar"
+            disabled={busy}
+            onClick={onClose}
+          >
+            <X size={20} />
+          </button>
+        </div>
       </header>
       {children}
     </dialog>
@@ -89,16 +261,14 @@ function TextField({
   type = "text",
   required = false,
   placeholder,
-  list,
 }: {
   label: string;
-  property: keyof Prospect;
+  property: FieldKey;
   draft: Draft;
-  onChange: (key: keyof Prospect, value: string) => void;
+  onChange: (key: FieldKey, value: string) => void;
   type?: string;
   required?: boolean;
   placeholder?: string;
-  list?: string;
 }) {
   return (
     <label className="field">
@@ -106,30 +276,45 @@ function TextField({
         {label}
         {required && <b> *</b>}
       </span>
-      <input
-        name={property}
-        type={type}
-        value={String(draft[property] ?? "")}
-        onChange={(e) => onChange(property, e.target.value)}
-        placeholder={placeholder}
-        list={list}
-        required={required}
-      />
+      {type === "date" ? (
+        <input
+          name={property}
+          type="date"
+          value={String(draft[property] ?? "")}
+          onChange={(e) => onChange(property, e.target.value)}
+          required={required}
+        />
+      ) : (
+        <AutoText
+          name={property}
+          value={String(draft[property] ?? "")}
+          onChange={(e) => onChange(property, e.target.value)}
+          placeholder={placeholder}
+          required={required}
+        />
+      )}
     </label>
   );
 }
 
-export function Prospects({ owner }: { owner?: string }) {
-  const [rows, setRows] = useState<Prospect[]>([]);
+export function Prospects({
+  owner,
+  store,
+  selectedId,
+  onOpened,
+}: {
+  owner?: string;
+  store: ProspectStore;
+  selectedId?: string | null;
+  onOpened?: () => void;
+}) {
+  const { rows, loading, listError, apply, reload } = store;
   const [draft, setDraft] = useState<Draft | null>(null);
-  const [mode, setMode] = useState<"record" | "message">("record");
+  const [mode, setMode] = useState<"record" | "message" | "view">("record");
   const [error, setError] = useState("");
-  const [listError, setListError] = useState("");
   const [messageStatus, setMessageStatus] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
-  const [loading, setLoading] = useState(Boolean(owner));
-  const [reload, setReload] = useState(0);
   const [search, setSearch] = useState("");
   const [stageFilter, setStageFilter] = useState("");
   const [dueOnly, setDueOnly] = useState(false);
@@ -139,31 +324,17 @@ export function Prospects({ owner }: { owner?: string }) {
   const newId = useRef<string | null>(null);
 
   useEffect(() => {
-    let active = true;
-    if (owner && supabase) {
-      setLoading(true);
-      supabase
-        .from("prospects")
-        .select("*")
-        .eq("owner_id", owner)
-        .order("name")
-        .abortSignal(AbortSignal.timeout(20000))
-        .then(({ data, error }) => {
-          if (!active) return;
-          if (error) setListError("No se pudo cargar el CRM. " + error.message);
-          else {
-            setRows((data ?? []) as Prospect[]);
-            setListError("");
-          }
-          setLoading(false);
-        });
+    const p = rows.find((row) => row.id === selectedId);
+    if (p) {
+      openDraft(p, "view");
+      onOpened?.();
     }
-    return () => {
-      active = false;
-    };
-  }, [owner, reload]);
+  }, [selectedId, rows]);
 
-  function openDraft(prospect: Draft, kind: "record" | "message" = "record") {
+  function openDraft(
+    prospect: Draft,
+    kind: "record" | "message" | "view" = "record",
+  ) {
     setError("");
     setMessageStatus("");
     setMessageContext("");
@@ -171,7 +342,7 @@ export function Prospects({ owner }: { owner?: string }) {
     setMessageKind(prospect.last_contact_on ? "follow" : "intro");
     newId.current = prospect.id ? null : crypto.randomUUID();
     setMode(kind);
-    setDraft(prospect);
+    setDraft({ ...prospect, ...contactInfo(prospect.contact) });
   }
   function closeDraft() {
     if (saving.current) return;
@@ -179,14 +350,14 @@ export function Prospects({ owner }: { owner?: string }) {
     setError("");
     setMessageStatus("");
   }
-  function change(key: keyof Prospect, value: string | boolean) {
+  function change(key: FieldKey, value: string | boolean) {
     setDraft((current) => (current ? { ...current, [key]: value } : null));
     if (error) setError("");
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!draft || saving.current) return;
+    if (!draft || mode === "view" || saving.current) return;
     if (!owner || !supabase) {
       setError("Inicia sesión para guardar el prospecto.");
       return;
@@ -194,9 +365,7 @@ export function Prospects({ owner }: { owner?: string }) {
     const name = draft.name?.trim();
     if (mode === "record" && !name) {
       setError("Escribe el nombre del contacto para continuar.");
-      event.currentTarget
-        .querySelector<HTMLInputElement>('[name="name"]')
-        ?.focus();
+      event.currentTarget.querySelector<HTMLElement>('[name="name"]')?.focus();
       return;
     }
     const invalidDate = Array.from(
@@ -209,11 +378,21 @@ export function Prospects({ owner }: { owner?: string }) {
       invalidDate.focus();
       return;
     }
+    const missingCustom = Array.from(
+      event.currentTarget.querySelectorAll<HTMLTextAreaElement>(
+        "[data-custom]",
+      ),
+    ).find((input) => !input.value.trim());
+    if (missingCustom) {
+      setError("Completa el campo personalizado de Otros.");
+      missingCustom.focus();
+      return;
+    }
     const editable = [
       "company",
       "segment",
       "role",
-      "contact",
+      "source",
       "market",
       "last_contact_on",
       "follow_on",
@@ -227,6 +406,11 @@ export function Prospects({ owner }: { owner?: string }) {
               editable.map((key) => [key, draft[key]?.trim() || null]),
             ),
             name,
+            contact: encodeContact({
+              phone: draft.phone ?? "",
+              email: draft.email ?? "",
+              extra: draft.extra,
+            }),
             service: draft.service?.trim() || "Por definir",
             stage: draft.stage || stages[0],
             ...Object.fromEntries(
@@ -260,10 +444,7 @@ export function Prospects({ owner }: { owner?: string }) {
         );
         return;
       }
-      setRows((current) => [
-        ...current.filter((row) => row.id !== data.id),
-        data as Prospect,
-      ]);
+      apply(data as Prospect);
       if (!draft.id) {
         setSearch("");
         setStageFilter("");
@@ -279,6 +460,45 @@ export function Prospects({ owner }: { owner?: string }) {
       setError(
         "No se pudo guardar el prospecto. Comprueba la conexión y vuelve a intentarlo.",
       );
+    } finally {
+      saving.current = false;
+      setBusy(false);
+    }
+  }
+
+  async function deleteProspect() {
+    if (!draft?.id || !owner || !supabase || saving.current) return;
+    if (
+      !window.confirm(
+        "¿Eliminar este prospecto y sus seguimientos de la lista?",
+      )
+    )
+      return;
+    saving.current = true;
+    setBusy(true);
+    setError("");
+    try {
+      const { data, error } = await supabase
+        .from("prospects")
+        .update({
+          notes: encodeProspectMeta({
+            ...prospectMeta(draft.notes),
+            deleted: true,
+          }),
+        })
+        .eq("owner_id", owner)
+        .eq("id", draft.id)
+        .select("*")
+        .single();
+      if (error || !data) {
+        setError("No se pudo eliminar el prospecto. " + (error?.message ?? ""));
+        return;
+      }
+      apply(data as Prospect);
+      setDraft(null);
+      setNotice("Prospecto eliminado");
+    } catch {
+      setError("No se pudo eliminar el prospecto. Vuelve a intentarlo.");
     } finally {
       saving.current = false;
       setBusy(false);
@@ -326,14 +546,25 @@ export function Prospects({ owner }: { owner?: string }) {
               : "contactos registrados"}
           </p>
         </div>
-        <button
-          className="button primary"
-          type="button"
-          disabled={loading || !!listError || !owner}
-          onClick={() => openDraft({ stage: stages[0] })}
-        >
-          <Plus size={17} /> Nuevo prospecto
-        </button>
+        <div className="crm-header-actions">
+          <button
+            className="button subtle small"
+            disabled={loading || !!listError || !rows.length}
+            onClick={() =>
+              downloadExcel(exportRows(rows), "prospectos-" + today() + ".xlsx")
+            }
+          >
+            <Download size={16} /> Descargar Excel
+          </button>
+          <button
+            className="button primary"
+            type="button"
+            disabled={loading || !!listError || !owner}
+            onClick={() => openDraft({ stage: stages[0] })}
+          >
+            <Plus size={17} /> Nuevo prospecto
+          </button>
+        </div>
       </header>
       {listError && (
         <div className="crm-error" role="alert">
@@ -342,7 +573,7 @@ export function Prospects({ owner }: { owner?: string }) {
             type="button"
             className="small-add"
             disabled={loading}
-            onClick={() => setReload((x) => x + 1)}
+            onClick={reload}
           >
             Reintentar
           </button>
@@ -428,7 +659,7 @@ export function Prospects({ owner }: { owner?: string }) {
                 <article className="crm-row" key={row.id}>
                   <button
                     className="crm-contact"
-                    onClick={() => openDraft(row)}
+                    onClick={() => openDraft(row, "view")}
                   >
                     <span className="crm-avatar">{initials}</span>
                     <span>
@@ -465,10 +696,10 @@ export function Prospects({ owner }: { owner?: string }) {
                   <div className="crm-row-actions">
                     <button
                       className="icon-button"
-                      aria-label={"Editar " + row.name}
-                      onClick={() => openDraft(row)}
+                      aria-label={"Ver ficha de " + row.name}
+                      onClick={() => openDraft(row, "view")}
                     >
-                      <Pencil size={16} />
+                      <Eye size={17} />
                     </button>
                     <button
                       className="icon-button"
@@ -501,18 +732,76 @@ export function Prospects({ owner }: { owner?: string }) {
       {draft && (
         <Dialog
           title={
-            mode === "message"
-              ? "Preparar mensaje"
-              : draft.id
-                ? "Editar prospecto"
-                : "Nuevo prospecto"
+            mode === "view"
+              ? "Ficha del prospecto"
+              : mode === "message"
+                ? "Preparar mensaje"
+                : draft.id
+                  ? "Editar prospecto"
+                  : "Nuevo prospecto"
           }
           busy={busy}
           onClose={closeDraft}
+          headerAction={
+            mode === "view" ? (
+              <button
+                type="button"
+                className="button primary small"
+                onClick={() => {
+                  setMode("record");
+                  setError("");
+                }}
+              >
+                Editar prospecto
+              </button>
+            ) : undefined
+          }
         >
           <form noValidate onSubmit={submit} className="crm-form">
             <div className="crm-form-body">
-              {mode === "record" ? (
+              {mode === "view" ? (
+                <div className="crm-profile">
+                  <div className="crm-profile-title">
+                    <span className="crm-avatar">
+                      {draft.name?.slice(0, 2).toUpperCase()}
+                    </span>
+                    <div>
+                      <h3>{draft.name}</h3>
+                      <span>{draft.company}</span>
+                    </div>
+                    <span className="crm-phase-pill">{draft.stage}</span>
+                  </div>
+                  <dl>
+                    {[
+                      ["Rubro de la empresa", draft.segment],
+                      ["Red de contacto", draft.source],
+                      ["Teléfono", draft.phone],
+                      ["Correo", draft.email],
+                      ["Cargo", draft.role],
+                      ["País o mercado", draft.market],
+                      ["Servicio de interés", draft.service],
+                      [
+                        "Última interacción",
+                        draft.last_contact_on
+                          ? prettyDate(draft.last_contact_on)
+                          : null,
+                      ],
+                      [
+                        "Próximo seguimiento",
+                        draft.follow_on ? prettyDate(draft.follow_on) : null,
+                      ],
+                      ["Próxima acción", draft.follow_type],
+                      ["Otros datos de contacto", draft.extra],
+                      ["Calificación", qualificationScore(draft) + " de 4"],
+                    ].map(([label, value]) => (
+                      <div key={label}>
+                        <dt>{label}</dt>
+                        <dd>{value || "—"}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                </div>
+              ) : mode === "record" ? (
                 <>
                   <div className="form-grid crm-main-fields">
                     <TextField
@@ -530,42 +819,46 @@ export function Prospects({ owner }: { owner?: string }) {
                       onChange={change}
                       placeholder="Empresa"
                     />
-                    <label className="field">
-                      <span>Tipo de empresa</span>
-                      <select
-                        name="segment"
-                        value={draft.segment ?? ""}
-                        onChange={(e) => change("segment", e.target.value)}
-                      >
-                        <option value="">Seleccionar</option>
-                        {segments.map((segment) => (
-                          <option key={segment}>{segment}</option>
-                        ))}
-                        {draft.segment && !segments.includes(draft.segment) && (
-                          <option>{draft.segment}</option>
-                        )}
-                      </select>
-                    </label>
-                    <TextField
-                      label="Datos de contacto"
-                      property="contact"
-                      draft={draft}
-                      onChange={change}
-                      placeholder="Teléfono o correo"
+
+                    <ChoiceField
+                      key="segment"
+                      label="Rubro de la empresa"
+                      property="segment"
+                      value={draft.segment ?? ""}
+                      options={industries}
+                      change={change}
+                      searchable
+                    />
+                    <ChoiceField
+                      key="source"
+                      label="Red de contacto"
+                      property="source"
+                      value={draft.source ?? ""}
+                      options={channels}
+                      change={change}
                     />
                     <TextField
+                      label="Teléfono del contacto"
+                      property="phone"
+                      draft={draft}
+                      onChange={change}
+                      placeholder="Número de teléfono"
+                    />
+                    <TextField
+                      label="Correo"
+                      property="email"
+                      draft={draft}
+                      onChange={change}
+                      placeholder="Correo de contacto"
+                    />
+                    <ChoiceField
+                      key="service"
                       label="Servicio de interés"
                       property="service"
-                      draft={draft}
-                      onChange={change}
-                      placeholder="Por definir"
-                      list="crm-service-options"
+                      value={draft.service ?? "Por definir"}
+                      options={services}
+                      change={change}
                     />
-                    <datalist id="crm-service-options">
-                      {services.map((service) => (
-                        <option key={service} value={service} />
-                      ))}
-                    </datalist>
                     <label className="field">
                       <span>Fase</span>
                       <select
@@ -579,7 +872,7 @@ export function Prospects({ owner }: { owner?: string }) {
                       </select>
                     </label>
                     <TextField
-                      label="Último contacto"
+                      label="Última interacción"
                       property="last_contact_on"
                       draft={draft}
                       onChange={change}
@@ -659,7 +952,7 @@ export function Prospects({ owner }: { owner?: string }) {
                   </label>
                   <label className="field">
                     <span>Detalle público para mencionar</span>
-                    <textarea
+                    <AutoText
                       rows={2}
                       maxLength={150}
                       value={messageContext}
@@ -682,7 +975,7 @@ export function Prospects({ owner }: { owner?: string }) {
                   </button>
                   <label className="field">
                     <span>Borrador editable</span>
-                    <textarea
+                    <AutoText
                       rows={5}
                       value={draft.message_draft ?? ""}
                       onChange={(e) => change("message_draft", e.target.value)}
@@ -720,25 +1013,47 @@ export function Prospects({ owner }: { owner?: string }) {
                 </p>
               )}
               <div>
-                <button
-                  type="button"
-                  className="button subtle"
-                  disabled={busy}
-                  onClick={closeDraft}
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  className="button primary"
-                  disabled={busy}
-                >
-                  {busy
-                    ? "Guardando…"
-                    : mode === "record"
-                      ? "Guardar prospecto"
-                      : "Guardar borrador"}
-                </button>
+                {mode === "view" ? (
+                  <>
+                    <button
+                      type="button"
+                      className="delete-link"
+                      disabled={busy}
+                      onClick={() => void deleteProspect()}
+                    >
+                      <Trash2 size={16} /> Eliminar prospecto
+                    </button>
+                    <button
+                      type="button"
+                      className="button subtle"
+                      onClick={closeDraft}
+                    >
+                      Cerrar
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      className="button subtle"
+                      disabled={busy}
+                      onClick={closeDraft}
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      type="submit"
+                      className="button primary"
+                      disabled={busy}
+                    >
+                      {busy
+                        ? "Guardando…"
+                        : mode === "record"
+                          ? "Guardar prospecto"
+                          : "Guardar borrador"}
+                    </button>
+                  </>
+                )}
               </div>
             </footer>
           </form>

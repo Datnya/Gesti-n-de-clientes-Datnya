@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import type { Data, Renewal, Transaction } from "../lib/types";
 import { money, prettyDate, today } from "../lib/dates";
-import type { FollowUp } from "../lib/prospect-details";
+import { followUpTitle, type FollowUp } from "../lib/prospect-details";
 import type { PendingReceivable } from "../lib/receivables";
 import { readNotes } from "../lib/workspace";
 type Props = {
@@ -95,7 +95,7 @@ export function DayList({
             type="button"
             className="goal-check"
             role="checkbox"
-            aria-label={"Realizar seguimiento a " + f.prospect.name}
+            aria-label={followUpTitle(f)}
             aria-checked={f.completed}
             disabled={busy || f.completed}
             onClick={() => completeFollowUp(f)}
@@ -107,9 +107,11 @@ export function DayList({
             className="goal-name"
             onClick={() => openProspect(f.prospect.id)}
           >
-            <span>Realizar seguimiento a {f.prospect.name}</span>
+            <span>{followUpTitle(f)}</span>
             <small>
-              {[f.prospect.company, f.action].filter(Boolean).join(" · ")}
+              {[f.appointment?.time, f.prospect.company, f.action]
+                .filter(Boolean)
+                .join(" · ")}
             </small>
           </button>
           <button
@@ -190,6 +192,7 @@ export function DayList({
                         deadline: "Entrega",
                         meeting: "Reunión",
                       }[e.kind],
+                  info.eventTime,
                   repeat,
                   planned && "Reprogramado del " + prettyDate(planned),
                   amount && money(amount.amount, amount.currency),

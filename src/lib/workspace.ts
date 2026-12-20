@@ -32,11 +32,13 @@ type Settings = {
   months?: string[];
   rule?: PaymentRule;
   goal?: GoalRule;
+  eventTime?: string;
 };
 export function encodeNotes(notes: string | null, settings: Settings) {
   if (
     !settings.months &&
     !settings.goal &&
+    !settings.eventTime &&
     (!settings.activity || settings.activity === "auto") &&
     !notes?.startsWith(prefix)
   )
@@ -62,6 +64,11 @@ export function readNotes(
           months: value.months,
           rule: value.rule,
           goal: value.goal,
+          eventTime:
+            typeof value.eventTime === "string" &&
+            /^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(value.eventTime)
+              ? value.eventTime
+              : undefined,
         };
     } catch {
       /* preserve plain text */

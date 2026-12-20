@@ -1,4 +1,5 @@
 import type { Prospect } from "./prospects.ts";
+import { prettyDate } from "./dates.ts";
 
 export const industries = [
   "Consultoría empresarial",
@@ -87,10 +88,12 @@ export function encodeContact(info: ContactInfo) {
 }
 
 const metaPrefix = "DM:prospect:1:";
+type Appointment = { date: string; time: string; title: string };
 type Meta = {
   notes: string | null;
   deleted?: boolean;
-  followUps?: { date: string; action: string }[];
+  followUps?: { date: string; action: string; appointment?: Appointment }[];
+  appointment?: Appointment;
 };
 export function prospectMeta(value?: string | null): Meta {
   if (value?.startsWith(metaPrefix)) {
@@ -103,6 +106,18 @@ export function prospectMeta(value?: string | null): Meta {
 }
 export function encodeProspectMeta(meta: Meta) {
   return metaPrefix + JSON.stringify(meta);
+}
+export function prospectAppointment(
+  prospect: Pick<Prospect, "notes" | "follow_on"> | Partial<Prospect>,
+) {
+  const appointment = prospectMeta(prospect.notes).appointment;
+  return appointment?.date === prospect.follow_on ? appointment : undefined;
+}
+export function prospectFollowDate(prospect: Partial<Prospect>) {
+  if (!prospect.follow_on) return null;
+  return [prettyDate(prospect.follow_on), prospectAppointment(prospect)?.time]
+    .filter(Boolean)
+    .join(" · ");
 }
 export const prospectVisible = (p: Prospect) => !prospectMeta(p.notes).deleted;
 export function prospectActive(p: Prospect) {
@@ -119,7 +134,10 @@ export type FollowUp = {
   scheduledDate: string;
   completed: boolean;
   action: string;
+  appointment?: Appointment;
 };
+export const followUpTitle = (item: FollowUp) =>
+  item.appointment?.title ?? "Realizar seguimiento a " + item.prospect.name;
 export function followUps(rows: Prospect[], day: string): FollowUp[] {
   return rows.filter(prospectVisible).flatMap((p) => {
     const history = (prospectMeta(p.notes).followUps ?? []).map(
@@ -130,6 +148,7 @@ export function followUps(rows: Prospect[], day: string): FollowUp[] {
         scheduledDate: item.date,
         completed: true,
         action: item.action,
+        appointment: item.appointment,
       }),
     );
     if (prospectActive(p) && p.follow_on)
@@ -140,6 +159,7 @@ export function followUps(rows: Prospect[], day: string): FollowUp[] {
         scheduledDate: p.follow_on,
         completed: false,
         action: p.follow_type ?? "",
+        appointment: prospectAppointment(p),
       });
     return history;
   });
@@ -151,9 +171,14 @@ export function completedFollowUp(p: Prospect, day: string) {
     follow_on: null,
     notes: encodeProspectMeta({
       ...meta,
+      appointment: undefined,
       followUps: [
         ...(meta.followUps ?? []),
-        { date: day, action: p.follow_type ?? "" },
+        {
+          date: day,
+          action: p.follow_type ?? "",
+          appointment: prospectAppointment(p),
+        },
       ],
     }),
   };
@@ -172,6 +197,7 @@ export function exportRows(rows: Prospect[]) {
       "Servicio de interés",
       "Fase",
       "Próximo seguimiento",
+      "Hora de la reunión",
       "Próxima acción",
       "País o mercado",
       "Otros datos de contacto",
@@ -190,6 +216,7 @@ export function exportRows(rows: Prospect[]) {
         p.service,
         p.stage,
         p.follow_on,
+        prospectAppointment(p)?.time,
         p.follow_type,
         p.market,
         c.extra,

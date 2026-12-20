@@ -171,13 +171,17 @@ export function goalUpdate(
     if (visible.completed) delete completions[visible.occurrence];
     else completions[visible.occurrence] = { date: day, title: event.title };
     return {
-      notes: encodeNotes(meta.notes, { goal: { ...goal, completions } }),
+      notes: encodeNotes(meta.notes, {
+        goal: { ...goal, completions },
+        eventTime: meta.eventTime,
+      }),
     };
   }
   return {
     completed: !visible.completed,
     notes: encodeNotes(meta.notes, {
       goal: { ...goal, completedOn: visible.completed ? undefined : day },
+      eventTime: meta.eventTime,
     }),
   };
 }

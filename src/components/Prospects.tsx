@@ -27,6 +27,7 @@ import {
   encodeContact,
   exportRows,
   prospectMeta,
+  prospectFollowDate,
   encodeProspectMeta,
 } from "../lib/prospect-details";
 import { downloadExcel } from "../lib/excel";
@@ -688,9 +689,7 @@ export function Prospects({
                     <small>Calificación {qualificationScore(row)}/4</small>
                   </div>
                   <div className={"crm-follow" + (due ? " due" : "")}>
-                    <strong>
-                      {row.follow_on ? prettyDate(row.follow_on) : "Sin fecha"}
-                    </strong>
+                    <strong>{prospectFollowDate(row) ?? "Sin fecha"}</strong>
                     {row.follow_type && <small>{row.follow_type}</small>}
                   </div>
                   <div className="crm-row-actions">
@@ -786,10 +785,7 @@ export function Prospects({
                           ? prettyDate(draft.last_contact_on)
                           : null,
                       ],
-                      [
-                        "Próximo seguimiento",
-                        draft.follow_on ? prettyDate(draft.follow_on) : null,
-                      ],
+                      ["Próximo seguimiento", prospectFollowDate(draft)],
                       ["Próxima acción", draft.follow_type],
                       ["Otros datos de contacto", draft.extra],
                       ["Calificación", qualificationScore(draft) + " de 4"],

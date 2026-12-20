@@ -2,6 +2,7 @@ import { useProspects } from "./components/useProspects";
 import {
   followUps,
   completedFollowUp,
+  followUpTitle,
   type FollowUp,
 } from "./lib/prospect-details";
 import {
@@ -885,7 +886,7 @@ export default function App() {
           .map((f) => ({
             id: f.id,
             date: f.date,
-            title: "Realizar seguimiento a " + f.prospect.name,
+            title: followUpTitle(f),
             type: "prospect" as const,
             days: 0,
           })),
@@ -1761,7 +1762,10 @@ export default function App() {
           title: fromForm(form, "title"),
           event_date: fromForm(form, "event_date"),
           remind_days: Number(fromForm(form, "remind_days")),
-          notes: encodeNotes(optional(fromForm(form, "notes")), { goal: rule }),
+          notes: encodeNotes(optional(fromForm(form, "notes")), {
+            goal: rule,
+            eventTime: optional(fromForm(form, "event_time")) ?? undefined,
+          }),
           completed,
         },
         id,
@@ -4651,6 +4655,7 @@ function EventFields({
   const [weekday, setWeekday] = useState(
     meta.goal?.weekday ?? parseDay(date).getDay(),
   );
+  const [kind, setKind] = useState(item?.kind ?? "task");
   const [manualWeekday, setManualWeekday] = useState(
     Boolean(meta.goal?.frequency === "weekly"),
   );
@@ -4665,15 +4670,22 @@ function EventFields({
           placeholder="Ej. Entrega de página web"
         />
         <ClientSelect clients={clients} value={item?.client_id} />
-        <Select
-          label="Tipo"
-          name="kind"
-          value={item?.kind ?? "task"}
-          options={Object.entries(eventLabel).map(([value, label]) => ({
-            value,
-            label,
-          }))}
-        />
+        <label className="field">
+          <span>Tipo</span>
+          <select
+            name="kind"
+            value={kind}
+            onChange={(event) =>
+              setKind(event.target.value as CalendarEvent["kind"])
+            }
+          >
+            {Object.entries(eventLabel).map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
         <label className="field">
           <span>
             {frequency === "once" ? "Fecha" : "Comenzar desde"} <b>*</b>
@@ -4691,6 +4703,14 @@ function EventFields({
             }}
           />
         </label>
+        {kind === "meeting" && (
+          <Field
+            label="Hora de Lima"
+            name="event_time"
+            type="time"
+            defaultValue={meta.eventTime}
+          />
+        )}
         <label className="field">
           <span>Repetición</span>
           <select
@@ -4815,9 +4835,11 @@ function MonthCalendar({
                     className={
                       "day-chip follow-up " + (f.completed ? "complete" : "")
                     }
-                    title={"Realizar seguimiento a " + f.prospect.name}
+                    title={followUpTitle(f)}
                   >
-                    Realizar seguimiento a {f.prospect.name}
+                    {[f.appointment?.time, followUpTitle(f)]
+                      .filter(Boolean)
+                      .join(" · ")}
                   </span>
                 ))}
                 {pending
@@ -4857,7 +4879,9 @@ function MonthCalendar({
                       key={agendaKey(e)}
                       title={e.title}
                     >
-                      {e.title}
+                      {[readNotes(e.notes).eventTime, e.title]
+                        .filter(Boolean)
+                        .join(" · ")}
                     </span>
                   ))}
                 {count > 2 && <small>+{count - 2} más</small>}

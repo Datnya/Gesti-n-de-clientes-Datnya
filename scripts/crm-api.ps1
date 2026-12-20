@@ -5,6 +5,8 @@ param(
   [string] $PayloadJson
 )
 $ErrorActionPreference = 'Stop'
+[Console]::InputEncoding = [Text.UTF8Encoding]::new($false)
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 try {
   $credentialFile = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'DatnyaCRM/codex-connection.dpapi'
   if (!(Test-Path -LiteralPath $credentialFile)) { throw 'La conexión privada todavía no está configurada.' }

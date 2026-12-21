@@ -870,7 +870,14 @@ export default function App() {
   }
 
   useEffect(() => {
-    if (session) void loadData();
+    if (!session) return;
+    void loadData();
+    const refreshWhenVisible = () => {
+      if (document.visibilityState === "visible") void loadData();
+    };
+    document.addEventListener("visibilitychange", refreshWhenVisible);
+    return () =>
+      document.removeEventListener("visibilitychange", refreshWhenVisible);
   }, [session?.user.id]);
   useEffect(() => {
     if (!session) return;
@@ -892,7 +899,11 @@ export default function App() {
       );
     }
     const message = (event: MessageEvent) => {
-      if (event.data?.type === "OPEN_AGENDA") openAgenda(event.data.date);
+      if (event.data?.type === "OPEN_AGENDA") {
+        crm.reload();
+        void loadData();
+        openAgenda(event.data.date);
+      }
     };
     navigator.serviceWorker?.addEventListener("message", message);
     return () =>

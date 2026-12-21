@@ -36,6 +36,15 @@ export function useProspects(owner?: string) {
       active = false;
     };
   }, [owner, refresh]);
+  useEffect(() => {
+    if (!owner) return;
+    const refreshWhenVisible = () => {
+      if (document.visibilityState === "visible") setRefresh((n) => n + 1);
+    };
+    document.addEventListener("visibilitychange", refreshWhenVisible);
+    return () =>
+      document.removeEventListener("visibilitychange", refreshWhenVisible);
+  }, [owner]);
   function apply(row: Prospect) {
     setRows((current) => [
       ...current.filter((p) => p.id !== row.id),

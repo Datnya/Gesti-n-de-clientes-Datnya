@@ -1,6 +1,6 @@
 param(
   [Parameter(Mandatory=$true)]
-  [ValidateSet('ping','find_prospects','list_appointments','save_prospect','schedule')]
+  [ValidateSet('ping','find_prospects','list_appointments','save_prospect','schedule','get_draft','save_draft')]
   [string] $Action,
   [string] $PayloadJson
 )

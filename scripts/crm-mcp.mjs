@@ -66,6 +66,30 @@ const tools = [
     action: "save_prospect",
   },
   {
+    name: "crm_consultar_borrador",
+    description:
+      "Lee el mensaje de presentación o seguimiento guardado en la ficha del prospecto, por UUID.",
+    inputSchema: schema(
+      { prospect_id: text("UUID del prospecto existente.") },
+      ["prospect_id"],
+    ),
+    action: "get_draft",
+    readOnly: true,
+  },
+  {
+    name: "crm_guardar_borrador",
+    description:
+      "Guarda o actualiza únicamente el borrador editable de un prospecto existente. No envía mensajes ni registra una interacción.",
+    inputSchema: schema(
+      {
+        prospect_id: text("UUID del prospecto existente."),
+        message: text("Texto completo del borrador."),
+      },
+      ["prospect_id", "message"],
+    ),
+    action: "save_draft",
+  },
+  {
     name: "crm_agendar_reunion",
     description:
       "Programa una reunión a una hora de Lima. Si aportas nombre o UUID, integra la cita como seguimiento del prospecto y crea su ficha si es nueva. Para una reunión personal, usa solo título. La fecha y hora son obligatorias.",
@@ -150,7 +174,7 @@ for await (const line of io) {
       reply(id, {
         protocolVersion: params.protocolVersion ?? "2025-11-25",
         capabilities: { tools: { listChanged: false } },
-        serverInfo: { name: "Gestion de Clientes Datnya", version: "1.0.0" },
+        serverInfo: { name: "Gestion de Clientes Datnya", version: "1.1.0" },
         instructions:
           "Conexión al CRM y las reuniones. Usa la fecha y hora de Lima. Mantén desconocido lo no indicado. Busca antes de actualizar y usa UUID para prospectos existentes. Declara el resultado después de recibir confirmación de la API.",
       });

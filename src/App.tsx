@@ -1,4 +1,7 @@
 import { useProspects } from "./components/useProspects";
+import { MobileReminders } from "./components/MobileReminders";
+import { disablePush } from "./lib/push";
+import "./components/mobile-reminders.css";
 import {
   followUps,
   completedFollowUp,
@@ -480,6 +483,7 @@ export default function App() {
   const [day, setDay] = useState(today);
   const [agenda, setAgenda] = useState(today);
   const [showAlerts, setShowAlerts] = useState(false);
+  const [mobileSettings, setMobileSettings] = useState(false);
   useEffect(() => {
     const refresh = () => setDay(today());
     const timer = window.setInterval(refresh, 30000);
@@ -848,6 +852,7 @@ export default function App() {
   async function signOut() {
     if (!supabase || !session) return;
     setBusy(true);
+    await disablePush().catch(() => {});
     const { error } = await supabase.auth.signOut({ scope: "global" });
     setBusy(false);
     if (error) {
@@ -866,6 +871,32 @@ export default function App() {
 
   useEffect(() => {
     if (session) void loadData();
+  }, [session?.user.id]);
+  useEffect(() => {
+    if (!session) return;
+    const openAgenda = (date: unknown) => {
+      if (typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return;
+      setView("calendar");
+      selectDate(date);
+      setMobileOpen(false);
+      setShowAlerts(false);
+    };
+    const params = new URLSearchParams(location.search);
+    if (params.has("agenda")) {
+      openAgenda(params.get("agenda"));
+      params.delete("agenda");
+      history.replaceState(
+        null,
+        "",
+        location.pathname + (params.size ? "?" + params : "") + location.hash,
+      );
+    }
+    const message = (event: MessageEvent) => {
+      if (event.data?.type === "OPEN_AGENDA") openAgenda(event.data.date);
+    };
+    navigator.serviceWorker?.addEventListener("message", message);
+    return () =>
+      navigator.serviceWorker?.removeEventListener("message", message);
   }, [session?.user.id]);
   useEffect(() => {
     if (!toast) return;
@@ -2001,6 +2032,9 @@ export default function App() {
 
   return (
     <div className="app-shell">
+      {mobileSettings && (
+        <MobileReminders close={() => setMobileSettings(false)} />
+      )}
       {mobileOpen && (
         <button
           className="mobile-scrim"
@@ -2079,6 +2113,16 @@ export default function App() {
               onChange={(event) => void chooseAvatar(event)}
               aria-label="Seleccionar foto de perfil"
             />
+            <button
+              className="logout-button"
+              onClick={() => {
+                setMobileOpen(false);
+                setMobileSettings(true);
+              }}
+              aria-label="Aplicación y recordatorios"
+            >
+              <Bell size={16} /> Aplicación y recordatorios
+            </button>
             <button
               className="logout-button"
               onClick={() => void signOut()}

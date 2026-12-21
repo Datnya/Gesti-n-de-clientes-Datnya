@@ -27,6 +27,7 @@ import {
   encodeContact,
   exportRows,
   prospectMeta,
+  prospectAppointment,
   prospectFollowDate,
   encodeProspectMeta,
 } from "../lib/prospect-details";
@@ -46,6 +47,7 @@ type Draft = Partial<Prospect> & {
   phone?: string;
   email?: string;
   extra?: string;
+  meeting_time?: string;
 };
 type FieldKey = keyof Draft;
 function AutoText(props: React.TextareaHTMLAttributes<HTMLTextAreaElement>) {
@@ -277,10 +279,10 @@ function TextField({
         {label}
         {required && <b> *</b>}
       </span>
-      {type === "date" ? (
+      {type === "date" || type === "time" ? (
         <input
           name={property}
-          type="date"
+          type={type}
           value={String(draft[property] ?? "")}
           onChange={(e) => onChange(property, e.target.value)}
           required={required}
@@ -343,7 +345,11 @@ export function Prospects({
     setMessageKind(prospect.last_contact_on ? "follow" : "intro");
     newId.current = prospect.id ? null : crypto.randomUUID();
     setMode(kind);
-    setDraft({ ...prospect, ...contactInfo(prospect.contact) });
+    setDraft({
+      ...prospect,
+      ...contactInfo(prospect.contact),
+      meeting_time: prospectAppointment(prospect)?.time ?? "",
+    });
   }
   function closeDraft() {
     if (saving.current) return;
@@ -371,7 +377,7 @@ export function Prospects({
     }
     const invalidDate = Array.from(
       event.currentTarget.querySelectorAll<HTMLInputElement>(
-        'input[type="date"]',
+        'input[type="date"], input[type="time"]',
       ),
     ).find((input) => !input.validity.valid);
     if (invalidDate) {
@@ -414,6 +420,29 @@ export function Prospects({
             }),
             service: draft.service?.trim() || "Por definir",
             stage: draft.stage || stages[0],
+            ...(draft.meeting_time && draft.follow_on
+              ? {
+                  follow_type: "Reunión",
+                  notes: encodeProspectMeta({
+                    ...prospectMeta(draft.notes),
+                    appointment: {
+                      date: draft.follow_on,
+                      time: draft.meeting_time,
+                      title:
+                        prospectAppointment(draft)?.title ??
+                        "Reunión con " + name,
+                    },
+                  }),
+                }
+              : prospectAppointment(draft) ||
+                  prospectMeta(draft.notes).appointment
+                ? {
+                    notes: encodeProspectMeta({
+                      ...prospectMeta(draft.notes),
+                      appointment: undefined,
+                    }),
+                  }
+                : {}),
             ...Object.fromEntries(
               qualification.map(([key]) => [key, Boolean(draft[key])]),
             ),
@@ -881,6 +910,15 @@ export function Prospects({
                       onChange={change}
                       type="date"
                     />
+                    {draft.follow_on && (
+                      <TextField
+                        label="Hora de reunión (Lima)"
+                        property="meeting_time"
+                        draft={draft}
+                        onChange={change}
+                        type="time"
+                      />
+                    )}
                     <div className="crm-field-wide">
                       <TextField
                         label="Próxima acción"

@@ -4,8 +4,8 @@ import { createClient } from "@supabase/supabase-js";
 const callbackQuery = new URLSearchParams(window.location.search);
 const callbackHash = new URLSearchParams(window.location.hash.slice(1));
 export const passwordLinkPending =
-  [callbackQuery.get("type"), callbackHash.get("type")].some((type) =>
-    type === "invite" || type === "recovery",
+  [callbackQuery.get("type"), callbackHash.get("type")].some(
+    (type) => type === "invite" || type === "recovery",
   ) ||
   callbackQuery.has("code") ||
   callbackHash.has("access_token");
@@ -19,7 +19,12 @@ export const supabase = configured
       auth: {
         autoRefreshToken: true,
         persistSession: true,
-        storage: window.sessionStorage,
+        storage:
+          window.matchMedia("(display-mode: standalone)").matches ||
+          (navigator as Navigator & { standalone?: boolean }).standalone ===
+            true
+            ? window.localStorage
+            : window.sessionStorage,
         detectSessionInUrl: true,
       },
     })

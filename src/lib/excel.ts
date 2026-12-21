@@ -121,14 +121,26 @@ export function workbook(rows: string[][]) {
 }
 export function downloadExcel(rows: string[][], filename: string) {
   const bytes = workbook(rows);
-  const url = URL.createObjectURL(
-    new Blob([bytes.buffer], {
-      type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    }),
-  );
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = filename;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  const file = new File([bytes.buffer], filename, {
+    type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  });
+  const download = () => {
+    const url = URL.createObjectURL(file);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+  };
+  const iosInstalled =
+    (navigator as Navigator & { standalone?: boolean }).standalone === true;
+  if (iosInstalled && navigator.canShare?.({ files: [file] })) {
+    void navigator.share({ files: [file] }).catch((error) => {
+      if (error?.name !== "AbortError") download();
+    });
+  } else {
+    download();
+  }
 }

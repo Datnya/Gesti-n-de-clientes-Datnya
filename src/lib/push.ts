@@ -34,7 +34,7 @@ export async function getPushStatus() {
   return setting;
 }
 
-export async function enablePush(leadMinutes: number) {
+export async function enablePush() {
   if (!supportsPush())
     throw new Error("Instala la aplicación desde un navegador compatible.");
   if ((await Notification.requestPermission()) !== "granted")
@@ -67,7 +67,7 @@ export async function enablePush(leadMinutes: number) {
       p_endpoint: subscription.endpoint,
       p_p256dh: data.keys?.p256dh,
       p_auth: data.keys?.auth,
-      p_lead: leadMinutes,
+      p_lead: 180,
     });
   } catch (error) {
     if (!existing) await subscription.unsubscribe();

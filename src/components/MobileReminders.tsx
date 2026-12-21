@@ -22,7 +22,6 @@ window.addEventListener("beforeinstallprompt", (event) => {
 export function MobileReminders({ close }: { close: () => void }) {
   const [installed, setInstalled] = useState(isStandalone);
   const [enabled, setEnabled] = useState(false);
-  const [lead, setLead] = useState(120);
   const [busy, setBusy] = useState(true);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -45,7 +44,6 @@ export function MobileReminders({ close }: { close: () => void }) {
       .then((setting) => {
         if (active && setting) {
           setEnabled(true);
-          setLead(setting.lead_minutes);
         }
       })
       .catch(() => {
@@ -139,30 +137,31 @@ export function MobileReminders({ close }: { close: () => void }) {
                 desde la pantalla de inicio.
               </p>
             )}
-            <label className="field">
-              <span>Avisarme antes de cada reunión</span>
-              <select
-                value={lead}
-                onChange={(e) => setLead(Number(e.target.value))}
-                disabled={busy}
-              >
-                <option value={60}>1 hora antes</option>
-                <option value={120}>2 horas antes</option>
-                <option value={180}>3 horas antes</option>
-              </select>
-            </label>
+            <div className="mobile-alert-schedule">
+              <strong>Tres avisos por reunión</strong>
+              <ul>
+                <li>3 horas antes</li>
+                <li>1 hora antes</li>
+                <li>15 minutos antes</li>
+              </ul>
+              <p>
+                Cada aviso indica con quién es la reunión y su hora programada.
+              </p>
+            </div>
             <div className="mobile-settings-actions">
               <button
                 className="button primary"
-                disabled={!supported || busy}
+                disabled={!supported || busy || enabled}
                 onClick={() =>
                   void action(async () => {
-                    await enablePush(lead);
+                    await enablePush();
                     setEnabled(true);
                   }, "Recordatorios activados en este dispositivo.")
                 }
               >
-                {enabled ? "Guardar horario" : "Activar notificaciones"}
+                {enabled
+                  ? "Notificaciones activadas"
+                  : "Activar notificaciones"}
               </button>
               {enabled && (
                 <button

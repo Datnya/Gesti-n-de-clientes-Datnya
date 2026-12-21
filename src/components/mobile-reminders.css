@@ -72,3 +72,19 @@
     min-height: 44px;
   }
 }
+
+.mobile-alert-schedule {
+  margin: 14px 0;
+  padding: 12px 14px;
+  border: 1px solid var(--line, #353840);
+  border-radius: 10px;
+}
+.mobile-alert-schedule ul {
+  padding-left: 20px;
+  margin: 8px 0;
+  font-size: 13px;
+  line-height: 1.8;
+}
+.mobile-alert-schedule p {
+  margin-bottom: 0;
+}

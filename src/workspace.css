@@ -1162,3 +1162,11 @@
     background: #c09aee;
   }
 }
+
+.qr-card-preview {
+  display: block;
+  width: min(100%, 540px);
+  height: 550px;
+  margin: 0 auto;
+  border: 0;
+}

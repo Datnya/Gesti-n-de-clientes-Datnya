@@ -99,6 +99,7 @@ import {
   Pencil,
   ImagePlus,
   Plus,
+  QrCode,
   Search,
   ShieldCheck,
   Trash2,
@@ -141,7 +142,8 @@ import {
 } from "./lib/annual";
 import { credentialPriority } from "./lib/credentials";
 
-type View = "invitations" | "overview" | "clients" | "finances" | "calendar";
+type View =
+  "overview" | "clients" | "calendar" | "finances" | "invitations" | "qr-card";
 const LOGIN_ALIAS = "datnya.monzon";
 const LOGIN_EMAIL = "datnyamonzon1@gmail.com";
 type Editor = {
@@ -391,10 +393,10 @@ const demoData: Data = {
 const nav: { id: View; label: string; icon: typeof LayoutDashboard }[] = [
   { id: "overview", label: "Resumen", icon: LayoutDashboard },
   { id: "clients", label: "Clientes", icon: UsersRound },
-  { id: "invitations", label: "Invitaciones", icon: CalendarDays },
-
-  { id: "finances", label: "Finanzas", icon: Wallet },
   { id: "calendar", label: "Calendario", icon: CalendarDays },
+  { id: "finances", label: "Finanzas", icon: Wallet },
+  { id: "invitations", label: "Invitaciones", icon: CalendarDays },
+  { id: "qr-card", label: "Tarjeta QR", icon: QrCode },
 ];
 
 const kindLabel: Record<RenewalKind, string> = {
@@ -2202,6 +2204,13 @@ export default function App() {
           </div>
         </header>
         <div className="page-content">
+          {view === "qr-card" && (
+            <iframe
+              className="qr-card-preview"
+              title="Tarjeta QR de Datnya Monzón"
+              src="/tarjeta-qr/index.html#integrada"
+            />
+          )}
           {view === "overview" && (
             <div className="work-home">
               <div className="work-pair">

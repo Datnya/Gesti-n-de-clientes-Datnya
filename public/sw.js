@@ -95,8 +95,8 @@ self.addEventListener("push", (event) => {
           typeof payload?.body === "string"
             ? payload.body
             : "Revisa tu agenda.",
-        icon: "/app-icon-192.png",
-        badge: "/app-icon-192.png",
+        icon: "/app-icon-dm-192.png",
+        badge: "/app-icon-dm-192.png",
         tag: typeof payload?.tag === "string" ? payload.tag : "gestion-aviso",
         data: { url: targetDate ? "/?agenda=" + targetDate : "/" },
       },

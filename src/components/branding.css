@@ -1,0 +1,229 @@
+.branding-head p {
+  margin: 6px 0 0;
+  color: #aeb2b9;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.branding-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+  gap: 14px;
+}
+.branding-file-card {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  padding: 19px;
+  text-align: left;
+  min-width: 0;
+  color: inherit;
+  font: inherit;
+}
+.branding-file-card:not(:disabled):hover {
+  border-color: #ff9b45;
+  background: #212327;
+}
+.branding-file-card:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+.branding-file-symbol {
+  display: grid;
+  place-items: center;
+  flex: 0 0 49px;
+  height: 49px;
+  color: #ff9b45;
+  background: #35271d;
+  border-radius: 12px;
+}
+.branding-file-copy {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  flex: 1;
+}
+.branding-file-copy strong {
+  font-size: 14px;
+}
+.branding-file-copy > span {
+  font-size: 12px;
+  color: #b6bac1;
+}
+.branding-file-copy small {
+  font-size: 11px;
+  color: #aeb2b9;
+}
+.branding-file-eye {
+  flex: none;
+  color: #b6bac1;
+}
+.branding-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: grid;
+  place-items: center;
+  padding: 18px;
+  background: #08090cc9;
+}
+.branding-viewer {
+  width: min(100%, 1100px);
+  height: min(88dvh, 900px);
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.branding-viewer-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 17px 20px 12px;
+}
+.branding-viewer-head > div {
+  min-width: 0;
+}
+.branding-viewer-head h2 {
+  margin: 0 0 3px;
+  font-size: 18px;
+}
+.branding-viewer-head p {
+  margin: 0;
+  font-size: 11px;
+  color: #aeb2b9;
+  overflow-wrap: anywhere;
+}
+.branding-viewer-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 8px 20px 14px;
+  border-bottom: 1px solid #383b42;
+}
+.branding-zoom,
+.branding-file-actions,
+.branding-pdf-pages {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.branding-zoom-level {
+  background: transparent;
+  border: 0;
+  color: #d1d4da;
+  min-width: 58px;
+  font-size: 12px;
+  padding: 6px;
+}
+.branding-file-actions {
+  flex-wrap: wrap;
+}
+.branding-file-actions .button {
+  min-height: 40px;
+  font-size: 12px;
+}
+.branding-pdf-pages {
+  justify-content: center;
+  font-size: 12px;
+  padding: 5px 12px;
+  border-bottom: 1px solid #383b42;
+}
+.branding-pdf-pages .icon-button {
+  min-width: 38px;
+  min-height: 38px;
+}
+.branding-viewer-scroll {
+  position: relative;
+  min-height: 0;
+  min-width: 0;
+  flex: 1;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: #131416;
+  padding: 12px;
+}
+.branding-pdf-canvas {
+  width: max-content;
+  min-width: 100%;
+  display: grid;
+  justify-items: center;
+}
+.branding-pdf-canvas canvas {
+  display: block;
+  background: #fff;
+  box-shadow: 0 3px 14px #0005;
+}
+.branding-render-status,
+.branding-feedback {
+  color: #d1d4da;
+  font-size: 12px;
+  line-height: 1.5;
+  margin: 8px 0;
+}
+.branding-viewer > .branding-feedback {
+  padding: 0 20px;
+}
+.branding-empty {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  place-content: center;
+  text-align: center;
+  padding: 24px;
+  font-size: 13px;
+  color: #cbd0d7;
+}
+.image-scroll img {
+  display: block;
+  max-width: none;
+  margin: 0 auto;
+  background: #fff;
+  height: auto;
+}
+@media (max-width: 620px) {
+  .branding-grid {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+  .branding-file-card {
+    padding: 15px;
+  }
+  .branding-overlay {
+    padding: 0;
+  }
+  .branding-viewer {
+    width: 100%;
+    height: 100dvh;
+    border-radius: 0;
+    border: 0;
+  }
+  .branding-viewer-head {
+    padding: 13px 14px 8px;
+  }
+  .branding-viewer-tools {
+    padding: 8px 12px 10px;
+    gap: 8px;
+  }
+  .branding-file-actions {
+    width: 100%;
+  }
+  .branding-file-actions .button {
+    flex: 1;
+    justify-content: center;
+    min-height: 44px;
+    white-space: nowrap;
+  }
+  .branding-file-actions .button.primary {
+    flex: 1.6;
+  }
+  .branding-zoom .icon-button {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  .branding-viewer-scroll {
+    padding: 12px;
+  }
+}

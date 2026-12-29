@@ -590,7 +590,9 @@ export function Prospects({
             className="button primary"
             type="button"
             disabled={loading || !!listError || !owner}
-            onClick={() => openDraft({ stage: stages[0] })}
+            onClick={() =>
+              openDraft({ stage: stages[0], last_contact_on: today() })
+            }
           >
             <Plus size={17} /> Nuevo prospecto
           </button>

@@ -64,6 +64,7 @@ import {
   type Activity,
 } from "./lib/workspace";
 import { InvitationManager } from "./invitations/InvitationManager";
+import BrandingLibrary from "./components/BrandingLibrary";
 import { Prospects } from "./components/Prospects";
 import "./components/agenda-crm.css";
 import {
@@ -91,6 +92,7 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
+  FolderOpen,
   Globe2,
   LayoutDashboard,
   LockKeyhole,
@@ -143,7 +145,7 @@ import {
 import { credentialPriority } from "./lib/credentials";
 
 type View =
-  "overview" | "clients" | "calendar" | "finances" | "invitations" | "qr-card";
+  "overview" | "clients" | "calendar" | "finances" | "others" | "qr-card";
 const LOGIN_ALIAS = "datnya.monzon";
 const LOGIN_EMAIL = "datnyamonzon1@gmail.com";
 type Editor = {
@@ -176,7 +178,13 @@ const emptyData: Data = {
   events: [],
 };
 function BrandMark() {
-  return <img className="brand-mark" src="/favicon.svg" alt="Zorro naranja" />;
+  return (
+    <img
+      className="brand-mark"
+      src="/favicon.svg?v=dm"
+      alt="Logotipo DM de Datnya Monzón"
+    />
+  );
 }
 function LoginVisual() {
   return <div className="login-intro" aria-hidden="true" />;
@@ -395,7 +403,7 @@ const nav: { id: View; label: string; icon: typeof LayoutDashboard }[] = [
   { id: "clients", label: "Clientes", icon: UsersRound },
   { id: "calendar", label: "Calendario", icon: CalendarDays },
   { id: "finances", label: "Finanzas", icon: Wallet },
-  { id: "invitations", label: "Invitaciones", icon: CalendarDays },
+  { id: "others", label: "Otros", icon: FolderOpen },
   { id: "qr-card", label: "Tarjeta QR", icon: QrCode },
 ];
 
@@ -471,6 +479,9 @@ export default function App() {
   const [authReady, setAuthReady] = useState(!configured);
   const [data, setData] = useState<Data>(configured ? emptyData : demoData);
   const [view, setView] = useState<View>("overview");
+  const [otherView, setOtherView] = useState<
+    "menu" | "branding" | "invitations"
+  >("menu");
   const [editor, setEditor] = useState<Editor>(null);
   const [selectedClientId, setSelectedClientId] = useState<string | null>(null);
   const [query, setQuery] = useState("");
@@ -1880,6 +1891,7 @@ export default function App() {
   }
 
   function openView(next: View) {
+    if (next === "others") setOtherView("menu");
     setClientView("menu");
     setProspectToOpen(null);
     setIndustryFilter("");
@@ -1929,6 +1941,7 @@ export default function App() {
         <div className="auth-window">
           <LoginVisual />
           <div className="login-card">
+            <BrandMark />
             <span className="eyebrow">CONFIGURAR ACCESO</span>
             <h2>Elige tu contraseña</h2>
             <p>Usa al menos 8 caracteres y guárdala en un lugar seguro.</p>
@@ -1969,6 +1982,7 @@ export default function App() {
         <div className="auth-window">
           <LoginVisual />
           <div className="login-card">
+            <BrandMark />
             <span className="eyebrow">ACCESO PERSONAL</span>
             <h2>Bienvenida de nuevo.</h2>
             <p>Ingresa a tu espacio de trabajo.</p>
@@ -2180,6 +2194,14 @@ export default function App() {
             <div className="breadcrumb">
               Mi espacio <ChevronRight size={15} />{" "}
               <strong>{nav.find((n) => n.id === view)?.label}</strong>
+              {view === "others" && otherView !== "menu" && (
+                <>
+                  <ChevronRight size={15} />
+                  <strong>
+                    {otherView === "branding" ? "Mi branding" : "Invitaciones"}
+                  </strong>
+                </>
+              )}
             </div>
           </div>
           <div className="topbar-right">
@@ -2260,9 +2282,46 @@ export default function App() {
               </button>
             </div>
           )}
-          {view === "invitations" && (
-            <InvitationManager clients={data.clients} />
-          )}
+          {view === "others" &&
+            (otherView === "menu" ? (
+              <div className="work-pair">
+                <button
+                  type="button"
+                  className="panel entry-card"
+                  onClick={() => setOtherView("branding")}
+                >
+                  <ImagePlus />
+                  <strong>Mi branding</strong>
+                  <span>Documentos e identidad visual</span>
+                  <ArrowRight />
+                </button>
+                <button
+                  type="button"
+                  className="panel entry-card"
+                  onClick={() => setOtherView("invitations")}
+                >
+                  <CalendarDays />
+                  <strong>Invitaciones</strong>
+                  <span>Diseños y gestión de invitaciones</span>
+                  <ArrowRight />
+                </button>
+              </div>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  className="work-back"
+                  onClick={() => setOtherView("menu")}
+                >
+                  <ChevronLeft size={16} /> Otros
+                </button>
+                {otherView === "branding" ? (
+                  <BrandingLibrary />
+                ) : (
+                  <InvitationManager clients={data.clients} />
+                )}
+              </>
+            ))}
           {view === "clients" &&
             (clientView === "menu" ? (
               <div className="work-pair">

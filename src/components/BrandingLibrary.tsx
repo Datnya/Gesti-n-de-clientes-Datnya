@@ -1,4 +1,11 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   BookOpen,
   FileText,
@@ -12,11 +19,13 @@ import {
   X,
   Eye,
   RefreshCw,
+  Upload,
 } from "lucide-react";
 import {
   brandingItems,
   listBranding,
   loadBranding,
+  uploadBranding,
   downloadBranding,
   shareBranding,
   type BrandingKey,
@@ -24,7 +33,8 @@ import {
 } from "../lib/branding";
 import "./branding.css";
 
-const PdfPreview = lazy(() => import("./BrandingPdfPreview"));
+const importPdfPreview = () => import("./BrandingPdfPreview");
+const PdfPreview = lazy(importPdfPreview);
 const icons = {
   manual: BookOpen,
   brochure: BriefcaseBusiness,
@@ -34,6 +44,24 @@ const icons = {
 };
 const zoomLevels = [1, 1.25, 1.5, 2, 2.5, 3];
 
+function describeFile(file: BrandingMetadata) {
+  const preset = brandingItems.find((item) => item.key === file.file_key);
+  return {
+    key: file.file_key,
+    title: preset?.title ?? file.filename.replace(/\.[^.]+$/, ""),
+    description: preset?.description ?? "Documento de branding",
+    format:
+      file.mime_type === "application/pdf"
+        ? "PDF"
+        : file.mime_type.split("/")[1].toUpperCase(),
+    Icon: preset
+      ? icons[preset.key]
+      : file.mime_type === "application/pdf"
+        ? FileText
+        : Image,
+  };
+}
+
 function formatSize(bytes: number) {
   return bytes >= 1024 * 1024
     ? (bytes / (1024 * 1024)).toFixed(1).replace(".", ",") + " MB"
@@ -42,27 +70,70 @@ function formatSize(bytes: number) {
 
 function ImagePreview({ file, zoom }: { file: File; zoom: number }) {
   const [url, setUrl] = useState("");
+  const [natural, setNatural] = useState({ width: 0, height: 0 });
+  const [space, setSpace] = useState({ width: 0, height: 0 });
+  const scroller = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const element = scroller.current;
+    if (!element) return;
+    const measure = () =>
+      setSpace({
+        width: Math.max(1, element.clientWidth - 24),
+        height: Math.max(1, element.clientHeight - 24),
+      });
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    measure();
+    return () => observer.disconnect();
+  }, []);
   useEffect(() => {
     const next = URL.createObjectURL(file);
     setUrl(next);
     return () => URL.revokeObjectURL(next);
   }, [file]);
+  const scale =
+    natural.width && natural.height
+      ? Math.min(space.width / natural.width, space.height / natural.height) *
+        zoom
+      : 0;
   return (
-    <div className="branding-viewer-scroll image-scroll">
-      {url && (
-        <img src={url} alt={file.name} style={{ width: zoom * 100 + "%" }} />
-      )}
+    <div className="branding-viewer-scroll image-scroll" ref={scroller}>
+      <div className="branding-pdf-canvas">
+        {url && (
+          <img
+            src={url}
+            alt={file.name}
+            onLoad={(event) =>
+              setNatural({
+                width: event.currentTarget.naturalWidth,
+                height: event.currentTarget.naturalHeight,
+              })
+            }
+            style={
+              scale
+                ? {
+                    width: Math.floor(natural.width * scale),
+                    height: Math.floor(natural.height * scale),
+                  }
+                : { visibility: "hidden" }
+            }
+          />
+        )}
+      </div>
     </div>
   );
 }
 
 function BrandingViewer({
-  item,
+  meta,
+  getFile,
   onClose,
 }: {
-  item: (typeof brandingItems)[number];
+  meta: BrandingMetadata;
+  getFile: (meta: BrandingMetadata) => Promise<File>;
   onClose: () => void;
 }) {
+  const item = describeFile(meta);
   const [file, setFile] = useState<File | null>(null);
   const [zoomIndex, setZoomIndex] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -78,7 +149,7 @@ function BrandingViewer({
     setError("");
     setFeedback("");
     setZoomIndex(0);
-    void loadBranding(item.key, controller.signal)
+    void getFile(meta)
       .then((result) => {
         if (!controller.signal.aborted) setFile(result);
       })
@@ -94,7 +165,7 @@ function BrandingViewer({
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [item.key, retry]);
+  }, [meta, getFile, retry]);
 
   useEffect(() => {
     const escape = (event: KeyboardEvent) => {
@@ -236,15 +307,83 @@ export default function BrandingLibrary() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
-  const active = brandingItems.find((item) => item.key === selected);
+  const [uploading, setUploading] = useState(false);
+  const [uploadFeedback, setUploadFeedback] = useState("");
+  const [uploadError, setUploadError] = useState("");
+  const fileInput = useRef<HTMLInputElement>(null);
+  const cache = useRef(new Map<string, Promise<File>>());
+  const lifetime = useRef<AbortController | null>(null);
+  const active = files.find((file) => file.file_key === selected);
+
+  const getFile = useCallback((meta: BrandingMetadata) => {
+    const existing = cache.current.get(meta.file_key);
+    if (existing) return existing;
+    const request = loadBranding(meta, lifetime.current?.signal);
+    cache.current.set(meta.file_key, request);
+    // Keep the five standard documents and recently opened uploads in memory.
+    if (cache.current.size > 9) {
+      const old = Array.from(cache.current.keys()).find(
+        (key) =>
+          key !== meta.file_key &&
+          !brandingItems.some((item) => item.key === key),
+      );
+      if (old) cache.current.delete(old);
+    }
+    void request.catch(() => {
+      if (cache.current.get(meta.file_key) === request)
+        cache.current.delete(meta.file_key);
+    });
+    return request;
+  }, []);
+
+  async function addFile(file: File) {
+    setUploading(true);
+    setUploadError("");
+    setUploadFeedback("");
+    try {
+      const meta = await uploadBranding(file);
+      cache.current.set(
+        meta.file_key,
+        Promise.resolve(
+          new File([file], meta.filename, { type: meta.mime_type }),
+        ),
+      );
+      setFiles((current) => [...current, meta]);
+      setUploadFeedback("Archivo guardado.");
+    } catch (error) {
+      setUploadError(
+        error instanceof Error ? error.message : "No se pudo subir el archivo.",
+      );
+    } finally {
+      setUploading(false);
+    }
+  }
 
   useEffect(() => {
     const controller = new AbortController();
+    lifetime.current = controller;
     setLoading(true);
     setError("");
     void listBranding(controller.signal)
       .then((rows) => {
-        if (!controller.signal.aborted) setFiles(rows);
+        if (controller.signal.aborted) return;
+        const ordered = [...rows].sort((a, b) => {
+          const rank = (key: string) => {
+            const index = brandingItems.findIndex((item) => item.key === key);
+            return index < 0 ? brandingItems.length : index;
+          };
+          return rank(a.file_key) - rank(b.file_key);
+        });
+        setFiles(ordered);
+        // Warm the PDF module and the five established assets as soon as the library opens.
+        if (ordered.some((file) => file.mime_type === "application/pdf")) {
+          void importPdfPreview().catch(() => {});
+        }
+        for (const meta of ordered.filter((file) =>
+          brandingItems.some((item) => item.key === file.file_key),
+        )) {
+          void getFile(meta).catch(() => {});
+        }
       })
       .catch((err) => {
         if (!controller.signal.aborted)
@@ -257,8 +396,11 @@ export default function BrandingLibrary() {
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false);
       });
-    return () => controller.abort();
-  }, [retry]);
+    return () => {
+      controller.abort();
+      cache.current.clear();
+    };
+  }, [retry, getFile]);
 
   return (
     <section className="branding-library">
@@ -267,7 +409,41 @@ export default function BrandingLibrary() {
           <h1>Mi branding</h1>
           <p>Accede a tus documentos y compártelos cuando los necesites.</p>
         </div>
+        <div className="branding-upload">
+          <input
+            ref={fileInput}
+            type="file"
+            hidden
+            accept=".pdf,.png,.jpg,.jpeg,.webp"
+            aria-label="Seleccionar archivo de branding"
+            onChange={(event) => {
+              const file = event.currentTarget.files?.[0];
+              event.currentTarget.value = "";
+              if (file) void addFile(file);
+            }}
+          />
+          <button
+            type="button"
+            className="button primary"
+            disabled={uploading || loading || !!error}
+            onClick={() => fileInput.current?.click()}
+          >
+            <Upload size={17} />{" "}
+            {uploading ? "Subiendo archivo…" : "Subir archivo"}
+          </button>
+          <small>PDF, PNG, JPG o WEBP · Hasta 8 MB</small>
+        </div>
       </header>
+      {uploadFeedback && (
+        <p className="branding-feedback" role="status">
+          {uploadFeedback}
+        </p>
+      )}
+      {uploadError && (
+        <p className="branding-feedback" role="alert">
+          {uploadError}
+        </p>
+      )}
       {error && (
         <div className="branding-feedback" role="alert">
           No se pudieron cargar los documentos.{" "}
@@ -286,21 +462,19 @@ export default function BrandingLibrary() {
         </p>
       )}
       <div className="branding-grid">
-        {brandingItems.map((item) => {
-          const meta = files.find((file) => file.file_key === item.key);
-          const Icon = icons[item.key];
+        {files.map((meta) => {
+          const item = describeFile(meta);
+          const Icon = item.Icon;
           return (
             <button
               key={item.key}
               type="button"
               className="panel branding-file-card"
-              disabled={!meta || loading}
+              disabled={loading}
+              onPointerEnter={() => void getFile(meta).catch(() => {})}
+              onFocus={() => void getFile(meta).catch(() => {})}
               onClick={() => setSelected(item.key)}
-              aria-label={
-                meta
-                  ? "Previsualizar " + item.title
-                  : item.title + " no disponible"
-              }
+              aria-label={"Previsualizar " + item.title}
             >
               <span className="branding-file-symbol">
                 <Icon size={25} />
@@ -309,12 +483,7 @@ export default function BrandingLibrary() {
                 <strong>{item.title}</strong>
                 <span>{item.description}</span>
                 <small>
-                  {item.format}
-                  {meta
-                    ? " · " + formatSize(meta.size_bytes)
-                    : loading
-                      ? ""
-                      : " · Pendiente"}
+                  {item.format} · {formatSize(meta.size_bytes)}
                 </small>
               </span>
               <Eye size={19} className="branding-file-eye" />
@@ -322,10 +491,14 @@ export default function BrandingLibrary() {
           );
         })}
       </div>
+      {!loading && !error && !files.length && (
+        <p className="branding-feedback">Sube tu primer documento.</p>
+      )}
       {active && (
         <BrandingViewer
-          key={active.key}
-          item={active}
+          key={active.file_key}
+          meta={active}
+          getFile={getFile}
           onClose={() => setSelected(null)}
         />
       )}

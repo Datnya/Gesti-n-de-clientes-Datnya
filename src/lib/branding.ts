@@ -32,13 +32,20 @@ export const brandingItems = [
     format: "PNG",
   },
 ] as const;
-export type BrandingKey = (typeof brandingItems)[number]["key"];
+export type BrandingKey = string;
 export type BrandingMetadata = {
   file_key: BrandingKey;
   filename: string;
   mime_type: string;
   size_bytes: number;
 };
+const supportedTypes = [
+  "application/pdf",
+  "image/png",
+  "image/jpeg",
+  "image/webp",
+];
+const maxFileSize = 8 * 1024 * 1024;
 type FileResponse = { filename: string; mime_type: string; data: string };
 
 export async function listBranding(
@@ -54,12 +61,42 @@ export async function listBranding(
 }
 
 export async function loadBranding(
-  key: BrandingKey,
+  meta: BrandingMetadata,
   signal?: AbortSignal,
 ): Promise<File> {
   if (!supabase)
     throw new Error("Inicia sesión para acceder a tus documentos.");
-  let query = supabase.rpc("branding_get_file", { p_file_key: key });
+  const {
+    data: { session },
+  } = await supabase.auth.getSession();
+  if (!session) throw new Error("Inicia sesión para acceder a tus documentos.");
+  const endpoint = new URL(
+    import.meta.env.VITE_SUPABASE_URL + "/rest/v1/rpc/branding_get_bytes",
+  );
+  endpoint.searchParams.set("p_file_key", meta.file_key);
+  const response = await fetch(endpoint, {
+    signal,
+    cache: "no-store",
+    headers: {
+      apikey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
+      Authorization: "Bearer " + session.access_token,
+      Accept: "application/octet-stream",
+    },
+  });
+  if (
+    response.ok &&
+    response.headers.get("content-type")?.includes("application/octet-stream")
+  ) {
+    const bytes = await response.blob();
+    if (bytes.size === meta.size_bytes) {
+      return new File([bytes], meta.filename, { type: meta.mime_type });
+    }
+  } else if (!response.ok && ![400, 404, 406].includes(response.status)) {
+    throw new Error("No se pudo abrir el archivo. Inténtalo nuevamente.");
+  }
+
+  // Compatibility with older API deployments.
+  let query = supabase.rpc("branding_get_file", { p_file_key: meta.file_key });
   if (signal) query = query.abortSignal(signal);
   const { data, error } = await query;
   if (error) throw new Error(error.message);
@@ -68,13 +105,47 @@ export async function loadBranding(
     !result ||
     typeof result.data !== "string" ||
     typeof result.filename !== "string" ||
-    !["application/pdf", "image/png"].includes(result.mime_type)
-  )
+    !supportedTypes.includes(result.mime_type)
+  ) {
     throw new Error("El archivo aún no está disponible.");
-  const bytes = Uint8Array.from(atob(result.data), (character) =>
-    character.charCodeAt(0),
-  );
+  }
+  const decoded = atob(result.data);
+  const bytes = new Uint8Array(decoded.length);
+  for (let index = 0; index < decoded.length; index++)
+    bytes[index] = decoded.charCodeAt(index);
   return new File([bytes], result.filename, { type: result.mime_type });
+}
+
+export async function uploadBranding(file: File): Promise<BrandingMetadata> {
+  if (!supabase) throw new Error("Inicia sesión para subir documentos.");
+  const extension = file.name.split(".").pop()?.toLowerCase();
+  const mimeByExtension: Record<string, string> = {
+    pdf: "application/pdf",
+    png: "image/png",
+    jpg: "image/jpeg",
+    jpeg: "image/jpeg",
+    webp: "image/webp",
+  };
+  const mime = mimeByExtension[extension ?? ""];
+  if (!mime || (file.type && file.type !== mime))
+    throw new Error("Selecciona un PDF, PNG, JPG o WEBP.");
+  if (!file.size || file.size > maxFileSize)
+    throw new Error("El archivo debe pesar como máximo 8 MB.");
+  const encoded = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(",")[1]);
+    reader.onerror = () => reject(new Error("No se pudo leer el archivo."));
+    reader.readAsDataURL(file);
+  });
+  const { data, error } = await supabase.rpc("branding_upload_file", {
+    p_filename: file.name,
+    p_mime_type: mime,
+    p_data: encoded,
+  });
+  if (error) throw new Error(error.message);
+  if (!data || data.size_bytes !== file.size)
+    throw new Error("No se confirmó la carga del archivo.");
+  return data as BrandingMetadata;
 }
 
 export function downloadBranding(file: File) {

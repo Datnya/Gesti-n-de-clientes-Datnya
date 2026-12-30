@@ -4,6 +4,23 @@
   font-size: 13px;
   line-height: 1.5;
 }
+.branding-head {
+  align-items: flex-start;
+  gap: 12px;
+}
+.branding-upload {
+  display: grid;
+  justify-items: end;
+  gap: 5px;
+  flex-shrink: 0;
+}
+.branding-upload small {
+  font-size: 11px;
+  color: #aeb2b9;
+}
+.branding-upload .button {
+  min-height: 42px;
+}
 .branding-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
@@ -67,8 +84,9 @@
   background: #08090cc9;
 }
 .branding-viewer {
-  width: min(100%, 1100px);
-  height: min(88dvh, 900px);
+  width: min(100%, 1250px);
+  height: calc(100dvh - 36px);
+  padding: 0;
   min-height: 0;
   display: flex;
   flex-direction: column;
@@ -79,7 +97,7 @@
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
-  padding: 17px 20px 12px;
+  padding: 10px 18px 6px;
 }
 .branding-viewer-head > div {
   min-width: 0;
@@ -100,7 +118,7 @@
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 12px;
-  padding: 8px 20px 14px;
+  padding: 4px 18px 8px;
   border-bottom: 1px solid #383b42;
 }
 .branding-zoom,
@@ -128,7 +146,7 @@
 .branding-pdf-pages {
   justify-content: center;
   font-size: 12px;
-  padding: 5px 12px;
+  padding: 0 12px;
   border-bottom: 1px solid #383b42;
 }
 .branding-pdf-pages .icon-button {
@@ -148,13 +166,25 @@
 .branding-pdf-canvas {
   width: max-content;
   min-width: 100%;
+  min-height: 100%;
   display: grid;
-  justify-items: center;
+  place-items: center;
 }
 .branding-pdf-canvas canvas {
   display: block;
   background: #fff;
   box-shadow: 0 3px 14px #0005;
+}
+.branding-render-status {
+  position: absolute;
+  z-index: 1;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #1b1d20e8;
+  border-radius: 6px;
+  padding: 5px 12px;
+  pointer-events: none;
 }
 .branding-render-status,
 .branding-feedback {
@@ -184,6 +214,17 @@
   height: auto;
 }
 @media (max-width: 620px) {
+  .branding-head {
+    flex-wrap: wrap;
+  }
+  .branding-upload {
+    justify-items: start;
+    width: 100%;
+  }
+  .branding-upload .button {
+    width: 100%;
+    justify-content: center;
+  }
   .branding-grid {
     grid-template-columns: 1fr;
     gap: 10px;
@@ -201,14 +242,15 @@
     border: 0;
   }
   .branding-viewer-head {
-    padding: 13px 14px 8px;
+    padding: 8px 12px 4px;
   }
   .branding-viewer-tools {
-    padding: 8px 12px 10px;
+    padding: 4px 12px 6px;
     gap: 8px;
   }
   .branding-file-actions {
     width: 100%;
+    flex-wrap: nowrap;
   }
   .branding-file-actions .button {
     flex: 1;

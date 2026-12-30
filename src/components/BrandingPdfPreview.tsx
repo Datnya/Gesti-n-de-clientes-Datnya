@@ -20,7 +20,7 @@ export default function BrandingPdfPreview({
 }) {
   const [document, setDocument] = useState<PDFDocumentProxy | null>(null);
   const [page, setPage] = useState(1);
-  const [width, setWidth] = useState(0);
+  const [space, setSpace] = useState({ width: 0, height: 0 });
   const [error, setError] = useState("");
   const [rendering, setRendering] = useState(true);
   const scroller = useRef<HTMLDivElement>(null);
@@ -62,7 +62,15 @@ export default function BrandingPdfPreview({
   useEffect(() => {
     const element = scroller.current;
     if (!element) return;
-    const measure = () => setWidth(Math.max(100, element.clientWidth - 24));
+    const measure = () => {
+      const width = Math.max(1, element.clientWidth - 24);
+      const height = Math.max(1, element.clientHeight - 24);
+      setSpace((previous) =>
+        previous.width === width && previous.height === height
+          ? previous
+          : { width, height },
+      );
+    };
     const observer = new ResizeObserver(measure);
     observer.observe(element);
     measure();
@@ -70,7 +78,7 @@ export default function BrandingPdfPreview({
   }, []);
 
   useEffect(() => {
-    if (!document || !width) return;
+    if (!document || !space.width || !space.height) return;
     let disposed = false;
     let render: RenderTask | undefined;
     setRendering(true);
@@ -80,7 +88,11 @@ export default function BrandingPdfPreview({
       .then(async (pdfPage) => {
         if (disposed) return;
         const original = pdfPage.getViewport({ scale: 1 });
-        const displayScale = (Math.min(width, 1100) / original.width) * zoom;
+        const fitScale = Math.min(
+          space.width / original.width,
+          space.height / original.height,
+        );
+        const displayScale = fitScale * zoom;
         const display = pdfPage.getViewport({ scale: displayScale });
         const pixelScale = Math.min(
           window.devicePixelRatio || 1,
@@ -95,8 +107,8 @@ export default function BrandingPdfPreview({
         const canvas = window.document.createElement("canvas");
         canvas.width = Math.ceil(viewport.width);
         canvas.height = Math.ceil(viewport.height);
-        canvas.style.width = Math.round(display.width) + "px";
-        canvas.style.height = Math.round(display.height) + "px";
+        canvas.style.width = Math.floor(display.width) + "px";
+        canvas.style.height = Math.floor(display.height) + "px";
         canvas.setAttribute("aria-label", "Página " + page + " del documento");
         render = pdfPage.render({ canvas, viewport });
         await render.promise;
@@ -116,7 +128,7 @@ export default function BrandingPdfPreview({
       disposed = true;
       render?.cancel();
     };
-  }, [document, page, width, zoom]);
+  }, [document, page, space, zoom]);
 
   return (
     <>

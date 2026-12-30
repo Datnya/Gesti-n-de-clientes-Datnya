@@ -26,6 +26,7 @@ import {
   listBranding,
   loadBranding,
   uploadBranding,
+  saveBrandingCover,
   downloadBranding,
   shareBranding,
   type BrandingKey,
@@ -127,13 +128,19 @@ function ImagePreview({ file, zoom }: { file: File; zoom: number }) {
 function BrandingViewer({
   meta,
   getFile,
+  onCover,
   onClose,
 }: {
   meta: BrandingMetadata;
   getFile: (meta: BrandingMetadata) => Promise<File>;
+  onCover: (key: string, cover: { cover: string; cover_pages: number }) => void;
   onClose: () => void;
 }) {
   const item = describeFile(meta);
+  const coverUrl = meta.cover
+    ? "data:image/jpeg;base64," + meta.cover
+    : undefined;
+  const coverAttempted = useRef(false);
   const [file, setFile] = useState<File | null>(null);
   const [zoomIndex, setZoomIndex] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -165,7 +172,14 @@ function BrandingViewer({
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [meta, getFile, retry]);
+  }, [
+    meta.file_key,
+    meta.filename,
+    meta.mime_type,
+    meta.size_bytes,
+    getFile,
+    retry,
+  ]);
 
   useEffect(() => {
     const escape = (event: KeyboardEvent) => {
@@ -174,6 +188,38 @@ function BrandingViewer({
     window.addEventListener("keydown", escape);
     return () => window.removeEventListener("keydown", escape);
   }, [onClose]);
+
+  const captureCover = useCallback(
+    (canvas: HTMLCanvasElement, pages: number) => {
+      if (!file || meta.cover || coverAttempted.current) return;
+      coverAttempted.current = true;
+      void saveBrandingCover(meta, file, canvas, pages)
+        .then((cover) => {
+          if (cover) onCover(meta.file_key, cover);
+          else coverAttempted.current = false;
+        })
+        .catch(() => {
+          coverAttempted.current = false;
+        });
+    },
+    [file, meta, onCover],
+  );
+
+  const fastPreview = coverUrl ? (
+    <>
+      <div className="branding-pdf-pages">
+        <span>Página 1 de {meta.cover_pages ?? "…"}</span>
+      </div>
+      <div className="branding-viewer-scroll branding-cover-stage">
+        <img
+          className="branding-quick-cover"
+          src={coverUrl}
+          alt="Vista previa de la primera página"
+        />
+        <p className="branding-render-status">Preparando archivo original…</p>
+      </div>
+    </>
+  ) : null;
 
   async function share() {
     if (!file || sharing) return;
@@ -269,11 +315,12 @@ function BrandingViewer({
             {feedback}
           </p>
         )}
-        {loading && (
-          <div className="branding-empty" role="status">
-            Cargando documento…
-          </div>
-        )}
+        {loading &&
+          (fastPreview || (
+            <div className="branding-empty" role="status">
+              Cargando documento…
+            </div>
+          ))}
         {error && (
           <div className="branding-empty" role="alert">
             <p>{error}</p>
@@ -289,9 +336,19 @@ function BrandingViewer({
         {file &&
           (file.type === "application/pdf" ? (
             <Suspense
-              fallback={<div className="branding-empty">Preparando PDF…</div>}
+              fallback={
+                fastPreview || (
+                  <div className="branding-empty">Preparando PDF…</div>
+                )
+              }
             >
-              <PdfPreview file={file} zoom={zoomLevels[zoomIndex]} />
+              <PdfPreview
+                file={file}
+                zoom={zoomLevels[zoomIndex]}
+                coverUrl={coverUrl}
+                coverPages={meta.cover_pages}
+                onCover={captureCover}
+              />
             </Suspense>
           ) : (
             <ImagePreview file={file} zoom={zoomLevels[zoomIndex]} />
@@ -335,6 +392,17 @@ export default function BrandingLibrary() {
     });
     return request;
   }, []);
+
+  const updateCover = useCallback(
+    (key: string, cover: { cover: string; cover_pages: number }) => {
+      setFiles((current) =>
+        current.map((file) =>
+          file.file_key === key ? { ...file, ...cover } : file,
+        ),
+      );
+    },
+    [],
+  );
 
   async function addFile(file: File) {
     setUploading(true);
@@ -499,6 +567,7 @@ export default function BrandingLibrary() {
           key={active.file_key}
           meta={active}
           getFile={getFile}
+          onCover={updateCover}
           onClose={() => setSelected(null)}
         />
       )}

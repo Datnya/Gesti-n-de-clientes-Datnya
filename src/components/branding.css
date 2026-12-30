@@ -163,6 +163,18 @@
   background: #131416;
   padding: 12px;
 }
+.branding-cover-stage {
+  display: grid;
+  place-items: center;
+}
+.branding-cover-stage .branding-quick-cover,
+.branding-viewer-scroll > .branding-quick-cover {
+  position: absolute;
+  inset: 12px;
+  width: calc(100% - 24px);
+  height: calc(100% - 24px);
+  object-fit: contain;
+}
 .branding-pdf-canvas {
   width: max-content;
   min-width: 100%;

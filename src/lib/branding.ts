@@ -38,6 +38,8 @@ export type BrandingMetadata = {
   filename: string;
   mime_type: string;
   size_bytes: number;
+  cover?: string | null;
+  cover_pages?: number | null;
 };
 const supportedTypes = [
   "application/pdf",
@@ -53,11 +55,45 @@ export async function listBranding(
 ): Promise<BrandingMetadata[]> {
   if (!supabase)
     throw new Error("Inicia sesión para acceder a tus documentos.");
-  let query = supabase.rpc("branding_list_files");
+  let query = supabase.rpc("branding_list_with_covers");
   if (signal) query = query.abortSignal(signal);
   const { data, error } = await query;
   if (error) throw new Error(error.message);
   return (data ?? []) as BrandingMetadata[];
+}
+
+export async function saveBrandingCover(
+  meta: BrandingMetadata,
+  file: File,
+  canvas: HTMLCanvasElement,
+  pages: number,
+) {
+  if (!supabase || meta.cover || file.type !== "application/pdf") return;
+  const ratio = Math.min(1, 1200 / Math.max(canvas.width, canvas.height));
+  const image = document.createElement("canvas");
+  image.width = Math.max(1, Math.round(canvas.width * ratio));
+  image.height = Math.max(1, Math.round(canvas.height * ratio));
+  const context = image.getContext("2d");
+  if (!context) return;
+  context.fillStyle = "#fff";
+  context.fillRect(0, 0, image.width, image.height);
+  context.drawImage(canvas, 0, 0, image.width, image.height);
+  const cover = image.toDataURL("image/jpeg", 0.76).split(",")[1];
+  if (cover.length > 349528) return;
+  const hash = new Uint8Array(
+    await crypto.subtle.digest("SHA-256", await file.arrayBuffer()),
+  );
+  const originalHash = Array.from(hash, (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  ).join("");
+  const { data, error } = await supabase.rpc("branding_save_cover", {
+    p_file_key: meta.file_key,
+    p_cover: cover,
+    p_original_hash: originalHash,
+    p_pages: pages,
+  });
+  if (error || !data) return;
+  return { cover, cover_pages: pages };
 }
 
 export async function loadBranding(

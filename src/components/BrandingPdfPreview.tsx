@@ -14,15 +14,24 @@ GlobalWorkerOptions.workerSrc = workerUrl;
 export default function BrandingPdfPreview({
   file,
   zoom,
+  coverUrl,
+  coverPages,
+  onCover,
 }: {
   file: File;
   zoom: number;
+  coverUrl?: string;
+  coverPages?: number | null;
+  onCover: (canvas: HTMLCanvasElement, pages: number) => void;
 }) {
   const [document, setDocument] = useState<PDFDocumentProxy | null>(null);
   const [page, setPage] = useState(1);
   const [space, setSpace] = useState({ width: 0, height: 0 });
   const [error, setError] = useState("");
   const [rendering, setRendering] = useState(true);
+  const [hasCanvas, setHasCanvas] = useState(false);
+  const coverCallback = useRef(onCover);
+  coverCallback.current = onCover;
   const scroller = useRef<HTMLDivElement>(null);
   const view = useRef<HTMLDivElement>(null);
 
@@ -30,6 +39,7 @@ export default function BrandingPdfPreview({
     let disposed = false;
     let task: PDFDocumentLoadingTask | undefined;
     setDocument(null);
+    setHasCanvas(false);
     setPage(1);
     setError("");
     setRendering(true);
@@ -116,6 +126,8 @@ export default function BrandingPdfPreview({
           view.current?.replaceChildren(canvas);
           scroller.current?.scrollTo({ top: 0, left: 0 });
           setRendering(false);
+          setHasCanvas(true);
+          if (page === 1) coverCallback.current(canvas, document.numPages);
         }
       })
       .catch(() => {
@@ -143,7 +155,7 @@ export default function BrandingPdfPreview({
           <ChevronLeft size={20} />
         </button>
         <span>
-          Página {page} de {document?.numPages ?? "…"}
+          Página {page} de {document?.numPages ?? coverPages ?? "…"}
         </span>
         <button
           type="button"
@@ -169,6 +181,13 @@ export default function BrandingPdfPreview({
           <p className="branding-render-status" role="alert">
             {error}
           </p>
+        )}
+        {!hasCanvas && coverUrl && (
+          <img
+            className="branding-quick-cover"
+            src={coverUrl}
+            alt="Vista previa de la primera página"
+          />
         )}
         <div className="branding-pdf-canvas" ref={view} />
       </div>
